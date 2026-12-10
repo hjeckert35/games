@@ -179,6 +179,19 @@
   @keyframes breathe { 0% { transform: scale(.55); } 50% { transform: scale(1); } 100% { transform: scale(.55); } }
   .breather .count { color: var(--muted); font-size: 15px; min-height: 22px; margin-bottom: 18px; }
   .breather .choices { width: 100%; max-width: 340px; }
+  .breather { overflow-y: auto; }
+  /* phone on its side: circle on the left, words and buttons on the right */
+  @media (orientation: landscape) and (max-height: 540px) {
+    .breather { display: grid; grid-template-columns: auto minmax(0, 380px); grid-template-areas: "circle title" "circle line" "circle count" "circle choices";
+      align-content: center; justify-content: center; column-gap: 36px; text-align: left;
+      padding: calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 24px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 24px); }
+    .breather h2 { grid-area: title; font-size: 22px; margin: 0 0 6px; }
+    .breather .line { grid-area: line; max-width: none; font-size: 15px; }
+    .breath { grid-area: circle; width: 150px; height: 150px; margin: 0; align-self: center; }
+    .breather .count { grid-area: count; margin: 12px 0 8px; }
+    .breather .choices { grid-area: choices; max-width: none; }
+    .breather .choices .btn { padding: 12px; margin-top: 6px; }
+  }
   /* ---------- shared: on-screen keyboard + toast ---------- */
   .kb { width: 100%; max-width: 480px; margin: 10px auto 0; user-select: none; }
   .kb-row { display: flex; justify-content: center; gap: 5px; margin-bottom: 7px; }
@@ -721,7 +734,8 @@ function generate(diff) {
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const NUDGE_EVERY_MIN   = 3;   // minutes of play before a breather
+const NUDGE_EVERY_MIN   = 3;
+const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
 const EXERCISE_EVERY    = 2;   // every 2nd breather (6 minutes of play) is a move break
 const EXERCISE_TEXT     = '10 push-ups or 10 squats';
@@ -825,7 +839,8 @@ const Breather = {
     this.save();
     this.maybeShow();
   },
-  maybeShow() { if (this.inGame() && !this.showing && (this.st.exercise || this.st.elapsed >= NUDGE_EVERY_MIN * 60000)) this.show(); },
+  limitMs() { return (screen === 'youtube' ? NUDGE_YOUTUBE_MIN : NUDGE_EVERY_MIN) * 60000; },
+  maybeShow() { if (this.inGame() && !this.showing && (this.st.exercise || this.st.elapsed >= this.limitMs())) this.show(); },
   forceShow() { if (!this.showing) this.show(); },
   show() {
     this.showing = true;
@@ -840,7 +855,7 @@ const Breather = {
     $('#br-keep').textContent = 'Keep playing';
     $('#br-keep').classList.remove('hidden');
     const lines = [
-      'Three minutes of play. Is there something you meant to get done?',
+      'A few minutes in. Is there something you meant to get done?',
       "Nice run. Let's check in with the real world for a second.",
       'Shoulders down, jaw loose. Then decide what\'s next.',
       'The puzzle will still be here. Your progress is saved.'
