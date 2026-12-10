@@ -299,7 +299,15 @@
   .yt-tabs button { padding: 7px 14px; border-radius: 18px; background: var(--card); color: var(--muted); font-weight: 600; font-size: 14px; }
   .yt-tabs button.on { background: var(--ink); color: var(--bg); }
   .yt-tabs .spacer { flex: 1; }
-  .yt-card { display: block; width: 100%; text-align: left; margin-bottom: 16px; }
+  .yt-card { display: block; width: 100%; text-align: left; }
+  .yt-item { position: relative; margin-bottom: 16px; }
+  .yt-skip { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.72); color: #fff; font-size: 13px; font-weight: 600;
+    padding: 7px 10px; border-radius: 16px; backdrop-filter: blur(4px); }
+  #yt-undo { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px); transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
+    transition: all .2s; background: var(--ink); color: var(--bg); border-radius: 12px; padding: 8px 8px 8px 16px; display: flex; gap: 14px; align-items: center;
+    z-index: 45; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  #yt-undo.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #yt-undo button { color: var(--accent); background: var(--bg); border-radius: 8px; padding: 7px 12px; font-weight: 700; }
   .yt-thumb { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--key-bg); }
   .yt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .yt-thumb span { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 5px; border-radius: 4px; }
@@ -2392,8 +2400,19 @@ const YouTube = (() => {
   /* ---------- render ---------- */
   function card(v, isWatched) {
     const p = progress[v.id] && v.dur ? Math.min(100, progress[v.id] / v.dur * 100) : 0;
-    return `<button class="yt-card" data-id="${v.id}"><div class="yt-thumb"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span>${dur(v.dur)}</span>${p ? `<i style="width:${p}%"></i>` : ''}</div>
-      <div class="yt-meta"><b>${esc(v.title)}</b><small>${esc(v.channel)} · ${isWatched ? 'watched ' + ago(watched[v.id].at) : ago(v.published)}</small></div></button>`;
+    const when = isWatched ? (watched[v.id].skipped ? 'skipped ' : 'watched ') + ago(watched[v.id].at) : ago(v.published);
+    return `<div class="yt-item"><button class="yt-card" data-id="${v.id}"><div class="yt-thumb"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span>${dur(v.dur)}</span>${p ? `<i style="width:${p}%"></i>` : ''}</div>
+      <div class="yt-meta"><b>${esc(v.title)}</b><small>${esc(v.channel)} · ${when}</small></div></button>
+      ${isWatched ? '' : `<button class="yt-skip" data-skip="${v.id}" aria-label="Not interested: mark as watched">✓ Mark watched</button>`}</div>`;
+  }
+  let undoTimer = null;
+  function undoBar(id) {
+    let bar = $('#yt-undo');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'yt-undo'; document.body.appendChild(bar); }
+    bar.innerHTML = '<span>Moved to Watched</span><button>Undo</button>';
+    bar.querySelector('button').onclick = () => { delete watched[id]; saveAll(); render(); bar.classList.remove('show'); };
+    bar.classList.add('show');
+    clearTimeout(undoTimer); undoTimer = setTimeout(() => bar.classList.remove('show'), 5000);
   }
   function render() {
     const body = $('#yt-body');
@@ -2422,6 +2441,11 @@ const YouTube = (() => {
         : loading ? '' : `<p class="yt-empty">${channels.length ? 'Nothing new from your channels in the last 2 weeks. Nice: go do something else.' : 'No channels yet. Tap Channels to add some.'}</p>`)
         + (vids.length && !loading ? `<p class="yt-empty small">That's everything from the last 2 weeks. Shorts, streams and videos over 2 hours are hidden.</p>` : '');
     }
+    body.querySelectorAll('[data-skip]').forEach((b) => b.onclick = () => {
+      const v = cache.videos.find((x) => x.id === b.dataset.skip); if (!v) return;
+      watched[v.id] = { at: Date.now(), title: v.title, channel: v.channel, thumb: v.thumb, dur: v.dur, skipped: true };
+      saveAll(); render(); undoBar(v.id);
+    });
     body.querySelectorAll('.yt-card').forEach((b) => b.onclick = () => {
       const v = cache.videos.find((x) => x.id === b.dataset.id) || (watched[b.dataset.id] && { id: b.dataset.id, ...watched[b.dataset.id] });
       if (v) play(v);
