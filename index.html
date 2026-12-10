@@ -1580,7 +1580,6 @@ const G2048 = (() => {
   return {
     show() {
       if (!s) fresh(); else render({});
-      if (!store.get('ga.2048.seenHelp', false)) { store.set('ga.2048.seenHelp', true); howToPlay(); }
     },
     status() { return !s ? 'Start a game' : `Best ${s.best}` + (s.score && !s.over ? ` · now ${s.score}` : ''); }
   };
