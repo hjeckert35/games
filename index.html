@@ -41,6 +41,23 @@
   /* ---------- Menu ---------- */
   .menu-head { margin: 28px 4px 22px; }
   .menu-head h1 { font-size: 34px; margin: 0; letter-spacing: -0.5px; }
+  .menu-title { display: flex; align-items: center; justify-content: space-between; }
+  .menu-edit { color: var(--accent); font-size: 17px; font-weight: 600; padding: 8px 4px; }
+  .tile.hidden-tile { display: none; }
+  body.menu-editing .tile.hidden-tile { display: flex; opacity: .4; }
+  body.menu-editing .tile { position: relative; animation: wiggle .5s ease-in-out infinite alternate; }
+  body.menu-editing .tile.hidden-tile::after { content: "Hidden"; position: absolute; top: 10px; right: 10px; font-size: 12px; font-weight: 700;
+    background: var(--ink); color: var(--bg); padding: 3px 8px; border-radius: 10px; }
+  body.menu-editing .tile.picked { outline: 3px solid var(--accent); animation: none; opacity: 1; }
+  @keyframes wiggle { from { transform: rotate(-0.6deg); } to { transform: rotate(0.6deg); } }
+  .edit-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--card); box-shadow: 0 -2px 12px rgba(0,0,0,.12);
+    padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px); display: none; }
+  body.menu-editing .edit-bar { display: block; }
+  .edit-bar p { margin: 0 0 8px; text-align: center; color: var(--muted); font-size: 14px; }
+  .edit-bar .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; max-width: 480px; margin: 0 auto; }
+  .edit-bar .row button { padding: 12px 6px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 15px; }
+  .edit-bar .row button:disabled { opacity: .35; }
+  body.menu-editing #menu .wrap { padding-bottom: 130px; }
   .menu-head p { margin: 6px 0 0; color: var(--muted); font-size: 15px; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .tile { background: var(--card); border-radius: 18px; padding: 18px 16px; text-align: left; min-height: 150px;
@@ -342,7 +359,7 @@
 <section id="menu" class="screen">
   <div class="wrap">
     <div class="menu-head">
-      <h1>Games</h1>
+      <div class="menu-title"><h1>Games</h1><button class="menu-edit" id="menu-edit">Edit</button></div>
       <p>No ads, no paywalls. A breather every 3 minutes, and a move break every 6.</p>
     </div>
     <div class="reminder"><span>📵</span><span><b>Reminder:</b> delete the other games on your phone. This app is all you need, and it reminds you to stop. Fewer distractions, more life.</span></div>
@@ -512,6 +529,15 @@
     <div id="yt-body"></div>
   </div>
 </section>
+
+<div class="edit-bar" id="edit-bar">
+  <p id="edit-hint">Tap an app to move or hide it.</p>
+  <div class="row">
+    <button id="edit-up">◀ Earlier</button>
+    <button id="edit-down">Later ▶</button>
+    <button id="edit-hide">Hide</button>
+  </div>
+</div>
 
 <!-- ================= SHEET (confirm / difficulty) ================= -->
 <div class="backdrop hidden" id="sheet-bg">
@@ -2516,6 +2542,56 @@ function maybeAskSteps() {
 }
 setInterval(walkStatus, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(maybeAskSteps, 400); });
+
+/* ---------- Menu layout: reorder and hide apps ---------- */
+const MenuLayout = (() => {
+  let st = store.get('ga.menu', { order: [], hidden: [] });
+  let editing = false, picked = null;
+  const box = document.querySelector('#menu .tiles');
+  const tiles = () => [...box.querySelectorAll(':scope > .tile')];
+  const keyOf = (t) => t.dataset.go || t.id;
+  const name = (t) => (t.querySelector('.name') || {}).textContent || 'App';
+  function apply() {
+    const all = tiles(), keys = all.map(keyOf);
+    const order = st.order.filter((k) => keys.includes(k)).concat(keys.filter((k) => !st.order.includes(k)));
+    order.forEach((k) => box.appendChild(all.find((t) => keyOf(t) === k)));
+    all.forEach((t) => { t.classList.toggle('hidden-tile', st.hidden.includes(keyOf(t))); t.classList.toggle('picked', editing && keyOf(t) === picked); });
+    document.body.classList.toggle('menu-editing', editing);
+    $('#menu-edit').textContent = editing ? 'Done' : 'Edit';
+    const t = picked && all.find((x) => keyOf(x) === picked);
+    $('#edit-hint').textContent = t ? `${name(t)} selected` : 'Tap an app to move or hide it.';
+    const visibleOrder = order;
+    $('#edit-up').disabled = !t || visibleOrder.indexOf(picked) === 0;
+    $('#edit-down').disabled = !t || visibleOrder.indexOf(picked) === visibleOrder.length - 1;
+    $('#edit-hide').disabled = !t;
+    $('#edit-hide').textContent = t && st.hidden.includes(picked) ? 'Show' : 'Hide';
+  }
+  function save() { st.order = tiles().map(keyOf); store.set('ga.menu', st); }
+  function move(step) {
+    const order = tiles().map(keyOf), i = order.indexOf(picked), j = i + step;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    st.order = order; store.set('ga.menu', st); apply();
+  }
+  $('#menu-edit').onclick = () => { editing = !editing; picked = null; save(); apply(); };
+  $('#edit-up').onclick = () => move(-1);
+  $('#edit-down').onclick = () => move(1);
+  $('#edit-hide').onclick = () => {
+    if (!picked) return;
+    st.hidden = st.hidden.includes(picked) ? st.hidden.filter((k) => k !== picked) : st.hidden.concat(picked);
+    save(); apply();
+  };
+  // while editing, tapping a tile selects it instead of opening it
+  document.addEventListener('click', (e) => {
+    if (!editing) return;
+    const t = e.target.closest('#menu .tiles > .tile');
+    if (!t) return;
+    e.preventDefault(); e.stopPropagation();
+    picked = picked === keyOf(t) ? null : keyOf(t); apply();
+  }, true);
+  apply();
+  return { apply, stop() { if (editing) { editing = false; picked = null; save(); apply(); } } };
+})();
 
 /* ---------- Talkspace hand-off ---------- */
 $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
