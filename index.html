@@ -202,6 +202,8 @@
   .reminder { background: var(--card); border-radius: 14px; padding: 12px 14px; margin: -6px 0 14px; font-size: 14px; line-height: 1.4;
     display: flex; gap: 10px; align-items: flex-start; box-shadow: 0 1px 2px rgba(0,0,0,.06); border-left: 4px solid var(--accent); }
   .reminder b { color: var(--accent); }
+  .ico.ts { background: #e6f0ec; color: #2f7a68; font-size: 26px; }
+  @media (prefers-color-scheme: dark) { .ico.ts { background: #2c3f39; color: #8fd1bd; } }
   .ico.wd { background: var(--w-green); color: #fff; }
   .ico.cw { background: #2b2a28; color: #fff; font-size: 13px; letter-spacing: 1px; }
   @media (prefers-color-scheme: dark) { .ico.cw { background: #ecebe6; color: #1c1d1b; } }
@@ -303,6 +305,10 @@
       <button class="tile" data-go="connections">
         <div class="ico cn"><i style="background:#f9df6d"></i><i style="background:#a0c35a"></i><i style="background:#b0c4ef"></i><i style="background:#ba81c5"></i></div>
         <div><div class="name">Connections</div><div class="status" id="m-cn"></div></div>
+      </button>
+      <button class="tile" id="m-talkspace">
+        <div class="ico ts">♡</div>
+        <div><div class="name">Talkspace</div><div class="status">Time for you</div></div>
       </button>
       <div class="tile soon">
         <div class="ico yt">▶</div>
@@ -2102,6 +2108,11 @@ const Menu = {
       : el > 0 && el < limit ? `Next breather after ${fmt(limit - el)} more play` : '';
   }
 };
+
+/* ---------- Talkspace hand-off ---------- */
+$('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
+  'Close this app and open <b>Talkspace</b>. Swipe up from the bottom of the screen, swipe this app away, then tap Talkspace on your home screen.',
+  [{ label: 'Got it, closing now', style: 'primary' }]);
 
 /* ---------- start ---------- */
 Breather.start();
