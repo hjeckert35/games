@@ -2173,7 +2173,7 @@ const Menu = {
    ===================================================================== */
 const YouTube = (() => {
   const API = 'https://www.googleapis.com/youtube/v3/';
-  const FEED_DAYS = 14, SHORTS_MAX_SEC = 180, REFRESH_MIN = 30, WATCHED_AT = 0.9;
+  const FEED_DAYS = 14, SHORTS_MAX_SEC = 180, MAX_SEC = 2 * 3600, REFRESH_MIN = 30, WATCHED_AT = 0.9;
   const STARTERS = [
     { id: 'UClHVl2N3jPEbkNJVx-ItQIQ', title: 'HealthyGamerGG' },
     { id: 'UCGYOTPRRtTJ5wnQbffC7YhQ', title: 'vampirechicken' },
@@ -2213,10 +2213,11 @@ const YouTube = (() => {
       }
       const videos = [];
       for (let i = 0; i < ids.length; i += 50) {
-        const j = await api(`videos?part=snippet,contentDetails&id=${ids.slice(i, i + 50).join(',')}`);
+        const j = await api(`videos?part=snippet,contentDetails,liveStreamingDetails&id=${ids.slice(i, i + 50).join(',')}`);
         for (const v of j.items || []) {
           const secs = iso(v.contentDetails.duration);
-          if (secs <= SHORTS_MAX_SEC || v.snippet.liveBroadcastContent !== 'none') continue;   // no Shorts, no live/upcoming
+          if (secs <= SHORTS_MAX_SEC || secs > MAX_SEC) continue;                              // no Shorts, no marathon uploads
+          if (v.snippet.liveBroadcastContent !== 'none' || v.liveStreamingDetails) continue;     // no live, upcoming or past streams
           const th = v.snippet.thumbnails;
           videos.push({ id: v.id, title: v.snippet.title, channelId: v.snippet.channelId, channel: v.snippet.channelTitle,
             published: v.snippet.publishedAt, dur: secs, thumb: (th.medium || th.high || th.default).url });
@@ -2380,7 +2381,7 @@ const YouTube = (() => {
       const top = loading ? '<p class="yt-empty">Checking your channels…</p>' : cache.error ? `<p class="yt-empty">${esc(cache.error)}</p>` : '';
       body.innerHTML = top + (vids.length ? vids.map((v) => card(v)).join('')
         : loading ? '' : `<p class="yt-empty">${channels.length ? 'Nothing new from your channels in the last 2 weeks. Nice: go do something else.' : 'No channels yet. Tap Channels to add some.'}</p>`)
-        + (vids.length && !loading ? `<p class="yt-empty small">That's everything from the last 2 weeks. Shorts are hidden.</p>` : '');
+        + (vids.length && !loading ? `<p class="yt-empty small">That's everything from the last 2 weeks. Shorts, streams and videos over 2 hours are hidden.</p>` : '');
     }
     body.querySelectorAll('.yt-card').forEach((b) => b.onclick = () => {
       const v = cache.videos.find((x) => x.id === b.dataset.id) || (watched[b.dataset.id] && { id: b.dataset.id, ...watched[b.dataset.id] });
