@@ -204,6 +204,11 @@
   .reminder b { color: var(--accent); }
   .ico.ts { background: #e6f0ec; color: #2f7a68; font-size: 26px; }
   @media (prefers-color-scheme: dark) { .ico.ts { background: #2c3f39; color: #8fd1bd; } }
+  .ico.wk { background: #e7efe0; font-size: 24px; }
+  .ico.tx { background: #e3ecf7; font-size: 24px; }
+  @media (prefers-color-scheme: dark) { .ico.wk { background: #33402c; } .ico.tx { background: #2c3644; } }
+  .steps-in { width: 100%; font: inherit; font-size: 28px; text-align: center; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); margin: 4px 0 4px; -webkit-user-select: text; user-select: text; }
   .ico.wd { background: var(--w-green); color: #fff; }
   .ico.cw { background: #2b2a28; color: #fff; font-size: 13px; letter-spacing: 1px; }
   @media (prefers-color-scheme: dark) { .ico.cw { background: #ecebe6; color: #1c1d1b; } }
@@ -241,6 +246,7 @@
   .cw-cell.sel { background: var(--sel); }
   .cw-cell.wrong .l { color: var(--err); }
   .cw-cell.wrong::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; border-top: 2px solid var(--err); transform: rotate(-35deg); }
+  .cw-cell.lock .l { color: var(--accent); }
   .cw-cell.rev::before { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 calc(var(--cell) * .28) calc(var(--cell) * .28) 0;
     border-color: transparent var(--hint-ring) transparent transparent; }
   .cw-clue { display: flex; align-items: center; gap: 6px; background: var(--accent-soft); border-radius: 12px; margin: 12px auto 0; min-height: 56px; padding: 4px; }
@@ -339,6 +345,14 @@
       <button class="tile" data-go="connections">
         <div class="ico cn"><i style="background:#f9df6d"></i><i style="background:#a0c35a"></i><i style="background:#b0c4ef"></i><i style="background:#ba81c5"></i></div>
         <div><div class="name">Connections</div><div class="status" id="m-cn"></div></div>
+      </button>
+      <button class="tile" id="m-walk">
+        <div class="ico wk">👟</div>
+        <div><div class="name">10-min walk</div><div class="status" id="m-walk-st">Phone in pocket</div></div>
+      </button>
+      <button class="tile" id="m-text">
+        <div class="ico tx">💬</div>
+        <div><div class="name">Text a friend</div><div class="status">Say hi to someone</div></div>
       </button>
       <button class="tile" id="m-talkspace">
         <div class="ico ts">♡</div>
@@ -1934,12 +1948,12 @@ const Crossword = (() => {
     const e = current(); if (!e) return;
     const pos = e.cells.indexOf(s.sel);
     if (/^[A-Z]$/.test(k)) {
-      if (!s.revealed[s.sel]) { s.fill[s.sel] = k; s.wrong[s.sel] = false; }
+      if (!fixed(s.sel)) { s.fill[s.sel] = k; s.wrong[s.sel] = false; }
       s.sel = e.cells[Math.min(pos + 1, e.cells.length - 1)];
       after();
     } else if (k === 'Backspace') {
-      if (s.fill[s.sel] && !s.revealed[s.sel]) { s.fill[s.sel] = ''; s.wrong[s.sel] = false; }
-      else if (pos > 0) { s.sel = e.cells[pos - 1]; if (!s.revealed[s.sel]) { s.fill[s.sel] = ''; s.wrong[s.sel] = false; } }
+      if (s.fill[s.sel] && !fixed(s.sel)) { s.fill[s.sel] = ''; s.wrong[s.sel] = false; }
+      else if (pos > 0) { s.sel = e.cells[pos - 1]; if (!fixed(s.sel)) { s.fill[s.sel] = ''; s.wrong[s.sel] = false; } }
       after();
     } else if (k === 'Enter' || k === 'Space') { s.dir = s.dir === 'A' ? 'D' : 'A'; if (!entryAt(s.sel, s.dir)) s.dir = s.dir === 'A' ? 'D' : 'A'; after(); }
     else if (k.startsWith('Arrow')) {
@@ -1972,11 +1986,20 @@ const Crossword = (() => {
     s.sel = n.cells.find((i) => !s.fill[i]) ?? n.cells[0];
     save(); render();
   }
+  // checked-correct and revealed squares are locked in
+  const fixed = (i) => !!(s.revealed[i] || (s.locked && s.locked[i]));
   function check() {
     if (!s || s.done) return;
-    let wrong = 0, filled = 0;
-    s.sol.forEach((ch, i) => { if (ch && s.fill[i]) { filled++; s.wrong[i] = s.fill[i] !== ch; if (s.wrong[i]) wrong++; } });
-    $('#cw-msg').textContent = !filled ? 'Nothing to check yet.' : wrong ? `${wrong} ${wrong === 1 ? 'letter is' : 'letters are'} wrong (marked in red).` : 'Everything you have so far is right.';
+    if (!s.locked) s.locked = Array(s.sol.length).fill(false);
+    let wrong = 0, filled = 0, right = 0;
+    s.sol.forEach((ch, i) => {
+      if (!ch || !s.fill[i]) return;
+      filled++; s.wrong[i] = s.fill[i] !== ch;
+      if (s.wrong[i]) wrong++; else { s.locked[i] = true; right++; }
+    });
+    $('#cw-msg').textContent = !filled ? 'Nothing to check yet.'
+      : (wrong ? `${wrong} ${wrong === 1 ? 'letter is' : 'letters are'} wrong (marked in red). ` : 'Everything so far is right. ')
+        + (right ? 'Correct letters are now locked in.' : '');
     save(); render();
   }
   function reveal() {
@@ -2031,7 +2054,7 @@ const Crossword = (() => {
     s.sol.forEach((ch, i) => {
       if (!ch) return;
       const d = cellEls[i];
-      d.className = 'cw-cell open' + (i === s.sel ? ' sel' : inWord.has(i) ? ' word' : '') + (s.wrong[i] ? ' wrong' : '') + (s.revealed[i] ? ' rev' : '');
+      d.className = 'cw-cell open' + (i === s.sel ? ' sel' : inWord.has(i) ? ' word' : '') + (s.wrong[i] ? ' wrong' : '') + (s.revealed[i] ? ' rev' : '') + (s.locked && s.locked[i] ? ' lock' : '');
       d.querySelector('.l').textContent = s.fill[i];
     });
     $('#cw-clue').innerHTML = e ? `<b>${e.num}${e.dir === 'A' ? 'A' : 'D'}</b>${e.clue}` : '';
@@ -2161,6 +2184,7 @@ const Menu = {
     $('#m-cw').textContent = Crossword.status();
     $('#m-cn').textContent = Connections.status();
     $('#m-yt').textContent = YouTube.status();
+    if (typeof walkStatus === 'function') walkStatus();
     const el = Breather.st.elapsed, limit = NUDGE_EVERY_MIN * 60000;
     $('#m-time').textContent = Breather.st.exercise ? `Games unlock after ${EXERCISE_TEXT}.`
       : el > 0 && el < limit ? `Next breather after ${fmt(limit - el)} more play` : '';
@@ -2404,6 +2428,56 @@ const YouTube = (() => {
   };
 })();
 
+/* ---------- Offline swaps + step check ---------- */
+const STEPS_PER_HOUR = 800, STEPS_START_HOUR = 7, STEPS_GOAL = 10000;
+const STEPS_ASK_FROM = 8, STEPS_ASK_UNTIL = 21, STEPS_ASK_EVERY_MIN = 60;
+const n0 = (n) => Math.round(n).toLocaleString('en-US');
+function stepTarget(d = new Date()) {
+  const hrs = d.getHours() + d.getMinutes() / 60 - STEPS_START_HOUR;
+  return hrs <= 0 ? 0 : Math.min(STEPS_GOAL, Math.round(hrs * STEPS_PER_HOUR / 100) * 100);
+}
+function startWalk() {
+  store.set('ga.walk.until', Date.now() + 10 * 60000);
+  go('menu');
+  Sheet.open('Enjoy the walk', 'Ten minutes. Phone in your pocket, eyes up. The games will be here when you get back.', [{ label: 'Heading out', style: 'primary' }]);
+}
+function walkStatus() {
+  const left = store.get('ga.walk.until', 0) - Date.now();
+  const el = $('#m-walk-st'); if (!el) return;
+  el.textContent = left > 0 ? `Walking: ${Math.ceil(left / 60000)} min left` : 'Phone in pocket';
+}
+$('#m-walk').onclick = () => Sheet.open('Go for a 10-minute walk', 'Around the block, to the mailbox, anywhere. Leave the phone in your pocket. A 10-minute stroll is roughly 1,000 steps.',
+  [{ label: "I'm going now", style: 'primary', run: startWalk }, { label: 'Not right now', style: 'plain' }]);
+$('#m-text').onclick = () => Sheet.open('Text a friend', "Think of someone you haven't talked to in a while and send a quick hello. It doesn't have to be anything big.",
+  [{ label: 'Open Messages', style: 'primary', run: () => { location.href = 'sms:'; } }, { label: 'Not right now', style: 'plain' }]);
+
+function askSteps() {
+  const target = stepTarget();
+  Sheet.open('Step check', `<p>How many steps does your Watch show so far today?</p>
+    <input class="steps-in" id="steps-in" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="0">
+    <p style="color:var(--muted);text-align:center;margin-top:6px">On-pace target right now: <b>${n0(target)}</b></p>`,
+    [{ label: 'Check', style: 'primary', run: () => {
+        const v = parseInt(($('#steps-in').value || '').replace(/\D/g, ''), 10);
+        if (isNaN(v)) return;
+        store.set('ga.steps.last', { at: Date.now(), steps: v, target });
+        if (v >= target) toast(`On pace: ${n0(v - target)} ahead. Nice.`, 2200);
+        else Sheet.open(`${n0(target - v)} steps behind`, `You're at ${n0(v)} and the target for now is ${n0(target)}. How about a 10-minute stroll before playing?`,
+          [{ label: 'Going for a walk', style: 'primary', run: startWalk }, { label: 'Play anyway', style: 'plain' }]);
+      } },
+     { label: 'Skip', style: 'plain' }]);
+  setTimeout(() => { const i = $('#steps-in'); if (i) i.focus(); }, 300);
+}
+function maybeAskSteps() {
+  const h = new Date().getHours();
+  if (h < STEPS_ASK_FROM || h >= STEPS_ASK_UNTIL) return;
+  if (!$('#sheet-bg').classList.contains('hidden') || !$('#breather').classList.contains('hidden')) return;
+  if (Date.now() - store.get('ga.steps.asked', 0) < STEPS_ASK_EVERY_MIN * 60000) return;
+  store.set('ga.steps.asked', Date.now());
+  askSteps();
+}
+setInterval(walkStatus, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(maybeAskSteps, 400); });
+
 /* ---------- Talkspace hand-off ---------- */
 $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
   'Close this app and open <b>Talkspace</b>. Swipe up from the bottom of the screen, swipe this app away, then tap Talkspace on your home screen.',
@@ -2412,6 +2486,8 @@ $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
 /* ---------- start ---------- */
 Breather.start();
 go(store.get('ga.screen', 'menu'));
+walkStatus();
+setTimeout(maybeAskSteps, 600);
 </script>
 </body>
 </html>
