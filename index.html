@@ -273,6 +273,40 @@
 
   /* ---------- Exercise break ---------- */
   .breather .reps { font-size: 46px; font-weight: 800; color: var(--accent); position: relative; }
+
+  /* ---------- YouTube ---------- */
+  .ico.yt2 { background: #e8453c; color: #fff; font-size: 20px; }
+  .yt-tabs { display: flex; gap: 6px; margin: 0 0 10px; }
+  .yt-tabs button { padding: 7px 14px; border-radius: 18px; background: var(--card); color: var(--muted); font-weight: 600; font-size: 14px; }
+  .yt-tabs button.on { background: var(--ink); color: var(--bg); }
+  .yt-tabs .spacer { flex: 1; }
+  .yt-card { display: block; width: 100%; text-align: left; margin-bottom: 16px; }
+  .yt-thumb { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--key-bg); }
+  .yt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .yt-thumb span { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 5px; border-radius: 4px; }
+  .yt-thumb i { position: absolute; left: 0; bottom: 0; height: 4px; background: #e8453c; }
+  .yt-meta { padding: 8px 2px 0; }
+  .yt-meta b { display: block; font-size: 15px; line-height: 1.3; }
+  .yt-meta small { color: var(--muted); font-size: 13px; }
+  .yt-empty { text-align: center; color: var(--muted); padding: 30px 10px; line-height: 1.4; }
+  .yt-empty.small { padding: 4px 10px 20px; font-size: 13px; }
+  .yt-frame { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
+  .yt-frame iframe, .yt-frame #yt-player { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .yt-now { padding: 12px 2px; }
+  .yt-now b { display: block; font-size: 16px; }
+  .yt-now small { color: var(--muted); }
+  .yt-end { text-align: center; padding: 40px 10px; }
+  .yt-end p { color: var(--muted); }
+  .yt-chs { margin-bottom: 6px; }
+  .yt-ch { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .yt-ch img { width: 36px; height: 36px; border-radius: 50%; }
+  .yt-ch span { flex: 1; font-size: 15px; }
+  .yt-ch small { display: block; color: var(--muted); font-size: 12px; }
+  .yt-ch button { color: var(--accent); font-weight: 600; font-size: 14px; padding: 6px 8px; }
+  .yt-ch button[data-rm] { color: var(--err); }
+  .yt-ch button:disabled { color: var(--muted); }
+  .yt-add { display: flex; gap: 8px; margin: 6px 0; }
+  .yt-add input { flex: 1; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); -webkit-user-select: text; user-select: text; }
 </style>
 </head>
 <body>
@@ -310,10 +344,10 @@
         <div class="ico ts">♡</div>
         <div><div class="name">Talkspace</div><div class="status">Time for you</div></div>
       </button>
-      <div class="tile soon">
-        <div class="ico yt">▶</div>
-        <div><div class="name">YouTube</div><div class="status">Coming in phase two</div></div>
-      </div>
+      <button class="tile" data-go="youtube">
+        <div class="ico yt2">▶</div>
+        <div><div class="name">YouTube</div><div class="status" id="m-yt"></div></div>
+      </button>
     </div>
     <div class="playtime" id="m-time"></div>
   </div>
@@ -425,6 +459,24 @@
 </section>
 
 <div class="toast" id="toast"></div>
+
+<!-- ================= YOUTUBE ================= -->
+<section id="youtube" class="screen hidden">
+  <div class="wrap">
+    <div class="topbar">
+      <button class="back" data-go="menu">‹ Games</button>
+      <span class="title">YouTube</span>
+      <button class="act" id="yt-channels">Channels</button>
+    </div>
+    <div class="yt-tabs" id="yt-tabs">
+      <button data-view="feed" class="on">New</button>
+      <button data-view="watched">Watched</button>
+      <span class="spacer"></span>
+      <button id="yt-refresh" aria-label="Refresh">↻</button>
+    </div>
+    <div id="yt-body"></div>
+  </div>
+</section>
 
 <!-- ================= SHEET (confirm / difficulty) ================= -->
 <div class="backdrop hidden" id="sheet-bg">
@@ -650,6 +702,7 @@ function generate(diff) {
 }
 </script>
 
+<script src="config.js"></script>
 <script>
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
@@ -699,6 +752,7 @@ const Gen = (() => {
 /* ---------- navigation ---------- */
 let screen = 'menu';
 function go(name) {
+  if (screen === 'youtube' && name !== 'youtube' && typeof YouTube !== 'undefined') YouTube.leave();
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== name));
   screen = name;
   store.set('ga.screen', name);
@@ -710,6 +764,7 @@ function go(name) {
   if (name === 'wordle') Wordle.show();
   if (name === 'crossword') Crossword.show();
   if (name === 'connections') Connections.show();
+  if (name === 'youtube') YouTube.show();
   Breather.onEnter();
 }
 document.addEventListener('click', (e) => {
@@ -757,8 +812,10 @@ const Breather = {
     this.maybeShow();
   },
   maybeShow() { if (this.inGame() && !this.showing && (this.st.exercise || this.st.elapsed >= NUDGE_EVERY_MIN * 60000)) this.show(); },
+  forceShow() { if (!this.showing) this.show(); },
   show() {
     this.showing = true;
+    document.dispatchEvent(new CustomEvent('breather:show'));
     if (!this.st.exercise) {
       this.st.count = (this.st.count || 0) + 1;
       if (this.st.count % EXERCISE_EVERY === 0) this.st.exercise = true;
@@ -822,6 +879,7 @@ const Breather = {
     this.st.elapsed = 0; this.st.last = Date.now(); this.save();
     this.showing = false; this.lastTick = 0;
     $('#breather').classList.add('hidden');
+    document.dispatchEvent(new CustomEvent('breather:hide', { detail: { resume: !toMenu } }));
     if (toMenu) go('menu');
   },
   start() {
@@ -2102,11 +2160,248 @@ const Menu = {
     $('#m-wd').textContent = Wordle.status();
     $('#m-cw').textContent = Crossword.status();
     $('#m-cn').textContent = Connections.status();
+    $('#m-yt').textContent = YouTube.status();
     const el = Breather.st.elapsed, limit = NUDGE_EVERY_MIN * 60000;
     $('#m-time').textContent = Breather.st.exercise ? `Games unlock after ${EXERCISE_TEXT}.`
       : el > 0 && el < limit ? `Next breather after ${fmt(limit - el)} more play` : '';
   }
 };
+
+/* =====================================================================
+   YouTube — a calm feed from chosen channels. No Shorts, no search,
+   no recommendations. Uses window.YT_KEY from config.js.
+   ===================================================================== */
+const YouTube = (() => {
+  const API = 'https://www.googleapis.com/youtube/v3/';
+  const FEED_DAYS = 14, SHORTS_MAX_SEC = 180, REFRESH_MIN = 30, WATCHED_AT = 0.9;
+  const STARTERS = [
+    { id: 'UClHVl2N3jPEbkNJVx-ItQIQ', title: 'HealthyGamerGG' },
+    { id: 'UCGYOTPRRtTJ5wnQbffC7YhQ', title: 'vampirechicken' },
+    { id: 'UCjLuDK6daotQxTcjdLsyUzQ', title: 'Azzapp LoL' },
+    { id: 'UC2exoyYcKLknC5IWiwdAihQ', title: 'ManTalks' },
+    { id: 'UC7IcJI8PUf5Z3zKxnZvTBog', title: 'The School of Life' }
+  ];
+  let channels = store.get('ga.yt.channels', null) || STARTERS.slice();
+  let cache = store.get('ga.yt.cache', { at: 0, videos: [] });
+  let watched = store.get('ga.yt.watched', {});      // id -> { at, title, channel, thumb, dur }
+  let progress = store.get('ga.yt.progress', {});    // id -> seconds
+  let view = 'feed', current = null, player = null, pollTimer = null, loading = false, resumeAfterBreak = false;
+  const saveAll = () => { store.set('ga.yt.channels', channels); store.set('ga.yt.cache', cache); store.set('ga.yt.watched', watched); store.set('ga.yt.progress', progress); };
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  async function api(path) {
+    if (!window.YT_KEY) throw new Error('nokey');
+    const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(window.YT_KEY));
+    const j = await r.json();
+    if (j.error) throw new Error(j.error.errors && j.error.errors[0] && j.error.errors[0].reason === 'quotaExceeded' ? 'quota' : (j.error.message || 'api'));
+    return j;
+  }
+  const iso = (d) => { const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || '') || []; return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0); };
+  const dur = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  const ago = (t) => { const d = (Date.now() - new Date(t)) / 1000; if (d < 3600) return Math.max(1, Math.round(d / 60)) + ' min ago'; if (d < 86400) return Math.round(d / 3600) + ' h ago'; const n = Math.round(d / 86400); return n === 1 ? 'yesterday' : n + ' days ago'; };
+
+  async function refresh(force) {
+    if (loading || !channels.length) { render(); return; }
+    if (!force && Date.now() - cache.at < REFRESH_MIN * 60000) { render(); return; }
+    loading = true; render();
+    try {
+      const cutoff = Date.now() - FEED_DAYS * 86400000;
+      const ids = [];
+      for (const ch of channels) {
+        const j = await api(`playlistItems?part=contentDetails&maxResults=20&playlistId=UU${ch.id.slice(2)}`).catch(() => ({ items: [] }));
+        for (const it of j.items || []) if (new Date(it.contentDetails.videoPublishedAt || 0) >= cutoff) ids.push(it.contentDetails.videoId);
+      }
+      const videos = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const j = await api(`videos?part=snippet,contentDetails&id=${ids.slice(i, i + 50).join(',')}`);
+        for (const v of j.items || []) {
+          const secs = iso(v.contentDetails.duration);
+          if (secs <= SHORTS_MAX_SEC || v.snippet.liveBroadcastContent !== 'none') continue;   // no Shorts, no live/upcoming
+          const th = v.snippet.thumbnails;
+          videos.push({ id: v.id, title: v.snippet.title, channelId: v.snippet.channelId, channel: v.snippet.channelTitle,
+            published: v.snippet.publishedAt, dur: secs, thumb: (th.medium || th.high || th.default).url });
+        }
+      }
+      videos.sort((a, b) => new Date(b.published) - new Date(a.published));
+      cache = { at: Date.now(), videos, error: '' };
+    } catch (e) {
+      cache.error = e.message === 'quota' ? "YouTube's daily limit is used up. The feed will work again tomorrow."
+        : e.message === 'nokey' ? "YouTube isn't set up yet (missing key)." : "Couldn't reach YouTube. Check your connection and pull to refresh.";
+    }
+    loading = false; saveAll(); render();
+  }
+
+  /* ---------- channels ---------- */
+  async function lookup(text) {
+    text = text.trim();
+    let m;
+    if ((m = /\/channel\/(UC[\w-]{22})/.exec(text)) || (m = /^(UC[\w-]{22})$/.exec(text))) return byIds([m[1]]);
+    if ((m = /(?:youtube\.com\/|^)(@[\w.\-]+)/.exec(text))) {
+      const j = await api(`channels?part=snippet&forHandle=${encodeURIComponent(m[1])}`);
+      return (j.items || []).map(toCh);
+    }
+    if ((m = /(?:youtu\.be\/|[?&]v=)([\w-]{11})/.exec(text))) {
+      const j = await api(`videos?part=snippet&id=${m[1]}`);
+      return j.items && j.items[0] ? byIds([j.items[0].snippet.channelId]) : [];
+    }
+    if ((m = /youtube\.com\/user\/([\w.\-]+)/.exec(text))) {
+      const j = await api(`channels?part=snippet&forUsername=${encodeURIComponent(m[1])}`);
+      return (j.items || []).map(toCh);
+    }
+    const j = await api(`search?part=snippet&type=channel&maxResults=6&q=${encodeURIComponent(text)}`);
+    return byIds((j.items || []).map((i) => i.snippet.channelId));
+  }
+  async function byIds(ids) {
+    if (!ids.length) return [];
+    const j = await api(`channels?part=snippet,statistics&id=${ids.join(',')}`);
+    const map = Object.fromEntries((j.items || []).map((c) => [c.id, toCh(c)]));
+    return ids.map((id) => map[id]).filter(Boolean);
+  }
+  function toCh(c) {
+    const subs = c.statistics ? +c.statistics.subscriberCount : 0;
+    return { id: c.id, title: c.snippet.title, handle: c.snippet.customUrl || '', thumb: (c.snippet.thumbnails.default || {}).url || '',
+      subs: subs >= 1e6 ? (subs / 1e6).toFixed(1) + 'M' : subs >= 1e3 ? Math.round(subs / 1e3) + 'K' : String(subs) };
+  }
+  function manageChannels() {
+    const list = channels.map((c) => `<div class="yt-ch"><span>${esc(c.title)}</span><button data-rm="${c.id}" aria-label="Remove">Remove</button></div>`).join('') || '<p>No channels yet.</p>';
+    Sheet.open('Your channels', `<div class="yt-chs">${list}</div>
+      <h4>Add a channel</h4>
+      <div class="yt-add"><input id="yt-q" placeholder="Name, @handle or link" autocomplete="off" autocapitalize="off"><button class="pill" id="yt-find">Find</button></div>
+      <div id="yt-results"></div>`, [{ label: 'Done', style: 'primary', run: () => refresh(true) }]);
+    const sheet = $('#sheet');
+    sheet.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => {
+      channels = channels.filter((c) => c.id !== b.dataset.rm); saveAll(); b.parentElement.remove();
+    });
+    const find = async () => {
+      const q = $('#yt-q').value; if (!q.trim()) return;
+      const box = $('#yt-results'); box.innerHTML = '<p>Looking…</p>';
+      try {
+        const found = await lookup(q);
+        box.innerHTML = found.length ? '' : '<p>No channels found. Try the @handle or paste the channel link.</p>';
+        found.forEach((c) => {
+          const have = channels.some((x) => x.id === c.id);
+          const row = document.createElement('div'); row.className = 'yt-ch';
+          row.innerHTML = `${c.thumb ? `<img src="${esc(c.thumb)}" alt="">` : ''}<span>${esc(c.title)}<small>${esc(c.handle)}${c.subs ? ' · ' + c.subs + ' subscribers' : ''}</small></span><button>${have ? 'Added' : 'Add'}</button>`;
+          const btn = row.querySelector('button'); btn.disabled = have;
+          btn.onclick = () => { channels.push({ id: c.id, title: c.title }); saveAll(); btn.textContent = 'Added'; btn.disabled = true; };
+          box.appendChild(row);
+        });
+      } catch (e) { box.innerHTML = `<p>${e.message === 'quota' ? "YouTube's daily limit is used up. Try again tomorrow." : "Couldn't search right now."}</p>`; }
+    };
+    $('#yt-find').onclick = find;
+    $('#yt-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') find(); });
+  }
+
+  /* ---------- player ---------- */
+  let apiReady = null;
+  function loadApi() {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    if (!apiReady) apiReady = new Promise((res) => {
+      window.onYouTubeIframeAPIReady = res;
+      const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
+    });
+    return apiReady;
+  }
+  function play(v) {
+    current = v; view = 'player'; render();
+    loadApi().then(() => {
+      if (current !== v) return;
+      player = new YT.Player('yt-player', {
+        videoId: v.id, host: 'https://www.youtube-nocookie.com',
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, start: Math.floor(progress[v.id] || 0) },
+        events: { onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED) finished(); } }
+      });
+      clearInterval(pollTimer);
+      pollTimer = setInterval(track, 5000);
+    });
+  }
+  function track() {
+    if (!player || !player.getCurrentTime || !current) return;
+    const t = player.getCurrentTime(), d = player.getDuration() || current.dur;
+    progress[current.id] = t;
+    if (d && t / d >= WATCHED_AT) markWatched(current);
+    saveAll();
+  }
+  function markWatched(v) {
+    if (!watched[v.id]) watched[v.id] = { at: Date.now(), title: v.title, channel: v.channel, thumb: v.thumb, dur: v.dur };
+    delete progress[v.id];
+  }
+  function finished() {
+    if (!current) return;
+    markWatched(current); stopPlayer(); saveAll();
+    view = 'ended'; render();
+    Breather.forceShow();                   // a breather between videos
+  }
+  function stopPlayer() {
+    clearInterval(pollTimer);
+    if (player && player.destroy) { try { track(); player.destroy(); } catch (e) {} }
+    player = null;
+  }
+  function backToFeed() { stopPlayer(); current = null; view = 'feed'; saveAll(); render(); }
+
+  // pause for breathers, resume after "Keep playing"
+  document.addEventListener('breather:show', () => {
+    resumeAfterBreak = false;
+    if (player && player.getPlayerState && player.getPlayerState() === 1) { player.pauseVideo(); resumeAfterBreak = true; }
+  });
+  document.addEventListener('breather:hide', (e) => {
+    if (e.detail && e.detail.resume && resumeAfterBreak && player && player.playVideo) player.playVideo();
+    resumeAfterBreak = false;
+  });
+
+  /* ---------- render ---------- */
+  function card(v, isWatched) {
+    const p = progress[v.id] && v.dur ? Math.min(100, progress[v.id] / v.dur * 100) : 0;
+    return `<button class="yt-card" data-id="${v.id}"><div class="yt-thumb"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span>${dur(v.dur)}</span>${p ? `<i style="width:${p}%"></i>` : ''}</div>
+      <div class="yt-meta"><b>${esc(v.title)}</b><small>${esc(v.channel)} · ${isWatched ? 'watched ' + ago(watched[v.id].at) : ago(v.published)}</small></div></button>`;
+  }
+  function render() {
+    const body = $('#yt-body');
+    $('#yt-tabs').classList.toggle('hidden', view !== 'feed' && view !== 'watched');
+    document.querySelectorAll('#yt-tabs button[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+    if (view === 'player' || view === 'ended') {
+      if (view === 'player' && !document.getElementById('yt-player')) {
+        body.innerHTML = `<div class="yt-frame"><div id="yt-player"></div></div>
+          <div class="yt-now"><b>${esc(current.title)}</b><small>${esc(current.channel)} · ${dur(current.dur)}</small></div>
+          <button class="btn soft" id="yt-back">Back to feed</button>`;
+        $('#yt-back').onclick = backToFeed;
+      } else if (view === 'ended') {
+        body.innerHTML = `<div class="yt-end"><h3>That's the end of the video.</h3><p>${esc(current.title)}</p>
+          <button class="btn primary" id="yt-back">Back to feed</button></div>`;
+        $('#yt-back').onclick = backToFeed;
+      }
+      return;
+    }
+    if (view === 'watched') {
+      const list = Object.entries(watched).sort((a, b) => b[1].at - a[1].at).slice(0, 60).map(([id, w]) => ({ id, ...w }));
+      body.innerHTML = list.length ? list.map((v) => card(v, true)).join('') : '<p class="yt-empty">Nothing watched yet.</p>';
+    } else {
+      const vids = cache.videos.filter((v) => !watched[v.id] && channels.some((c) => c.id === v.channelId));
+      const top = loading ? '<p class="yt-empty">Checking your channels…</p>' : cache.error ? `<p class="yt-empty">${esc(cache.error)}</p>` : '';
+      body.innerHTML = top + (vids.length ? vids.map((v) => card(v)).join('')
+        : loading ? '' : `<p class="yt-empty">${channels.length ? 'Nothing new from your channels in the last 2 weeks. Nice: go do something else.' : 'No channels yet. Tap Channels to add some.'}</p>`)
+        + (vids.length && !loading ? `<p class="yt-empty small">That's everything from the last 2 weeks. Shorts are hidden.</p>` : '');
+    }
+    body.querySelectorAll('.yt-card').forEach((b) => b.onclick = () => {
+      const v = cache.videos.find((x) => x.id === b.dataset.id) || (watched[b.dataset.id] && { id: b.dataset.id, ...watched[b.dataset.id] });
+      if (v) play(v);
+    });
+  }
+  $('#yt-channels').onclick = manageChannels;
+  $('#yt-refresh').onclick = () => { if (view === 'feed') refresh(true); };
+  document.querySelectorAll('#yt-tabs button[data-view]').forEach((b) => b.onclick = () => { view = b.dataset.view; render(); });
+  document.querySelector('#youtube .back').addEventListener('click', () => { stopPlayer(); current = null; view = 'feed'; saveAll(); });
+
+  return {
+    show() { if (view === 'player' && !player) view = 'feed'; if (view === 'ended') view = 'feed'; render(); refresh(false); },
+    leave() { stopPlayer(); current = null; if (view !== 'watched') view = 'feed'; saveAll(); },
+    status() {
+      const n = cache.videos.filter((v) => !watched[v.id] && channels.some((c) => c.id === v.channelId)).length;
+      return cache.at ? (n ? `${n} new · no Shorts` : 'All caught up') : 'Your channels, no Shorts';
+    },
+    _state: () => ({ channels, cache, watched, progress, view })
+  };
+})();
 
 /* ---------- Talkspace hand-off ---------- */
 $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
