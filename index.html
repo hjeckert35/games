@@ -94,6 +94,8 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.06); }
   .num:active { background: var(--accent-soft); }
   .num.done { opacity: .25; }
+  .num { -webkit-touch-callout: none; }
+  .su-pad .num.locked { background: var(--accent); color: var(--accent-ink); opacity: 1; }
   .su-pad.pencil .num { font-size: 20px; color: var(--note); }
   .su-msg { text-align: center; color: var(--muted); font-size: 14px; min-height: 20px; margin-top: 10px; }
 
@@ -243,6 +245,213 @@
   </div>
 </div>
 
+<script type="text/plain" id="gen-src">
+/* Sudoku generator + difficulty grader. Runs in a background worker so the screen never freezes. */
+const ROW = [], COL = [], BOX = [];
+for (let i = 0; i < 81; i++) { ROW[i] = (i / 9) | 0; COL[i] = i % 9; BOX[i] = ((ROW[i] / 3) | 0) * 3 + ((COL[i] / 3) | 0); }
+const PEERS = [];
+for (let i = 0; i < 81; i++) {
+  PEERS[i] = [];
+  for (let j = 0; j < 81; j++) if (j !== i && (ROW[j] === ROW[i] || COL[j] === COL[i] || BOX[j] === BOX[i])) PEERS[i].push(j);
+}
+const ROWS = [], COLS = [], BOXES = [];
+for (let u = 0; u < 9; u++) {
+  ROWS.push([...Array(9)].map((_, k) => u * 9 + k));
+  COLS.push([...Array(9)].map((_, k) => k * 9 + u));
+  const br = ((u / 3) | 0) * 3, bc = (u % 3) * 3;
+  BOXES.push([...Array(9)].map((_, k) => (br + ((k / 3) | 0)) * 9 + bc + (k % 3)));
+}
+const UNITS = ROWS.concat(COLS, BOXES);
+const popc = (m) => { let n = 0; while (m) { m &= m - 1; n++; } return n; };
+const bits = (m) => { const o = []; for (let d = 1; d <= 9; d++) if (m & (1 << d)) o.push(d); return o; };
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function combos(arr, n, start = 0, cur = [], out = []) {
+  if (cur.length === n) { out.push(cur.slice()); return out; }
+  for (let i = start; i < arr.length; i++) { cur.push(arr[i]); combos(arr, n, i + 1, cur, out); cur.pop(); }
+  return out;
+}
+
+// Backtracking solver: 'count' counts solutions up to limit; 'fill' builds a random full grid.
+function solve(grid, mode, limit) {
+  const g = grid.slice(), R = new Int32Array(9), C = new Int32Array(9), B = new Int32Array(9);
+  for (let i = 0; i < 81; i++) {
+    const v = g[i]; if (!v) continue;
+    const bit = 1 << v;
+    if ((R[ROW[i]] | C[COL[i]] | B[BOX[i]]) & bit) return mode === 'count' ? 0 : null;
+    R[ROW[i]] |= bit; C[COL[i]] |= bit; B[BOX[i]] |= bit;
+  }
+  let count = 0;
+  function rec() {
+    let best = -1, bestMask = 0, bestN = 10;
+    for (let i = 0; i < 81; i++) {
+      if (g[i]) continue;
+      const m = ~(R[ROW[i]] | C[COL[i]] | B[BOX[i]]) & 0x3FE;
+      const n = popc(m);
+      if (n < bestN) { bestN = n; best = i; bestMask = m; if (n <= 1) break; }
+    }
+    if (best < 0) { count++; return true; }
+    if (bestN === 0) return false;
+    const r = ROW[best], c = COL[best], b = BOX[best];
+    const digits = bits(bestMask);
+    if (mode === 'fill') shuffle(digits);
+    for (const v of digits) {
+      const bit = 1 << v;
+      g[best] = v; R[r] |= bit; C[c] |= bit; B[b] |= bit;
+      const done = rec();
+      if (mode === 'fill' && done) return true;
+      R[r] &= ~bit; C[c] &= ~bit; B[b] &= ~bit; g[best] = 0;
+      if (mode === 'count' && count >= limit) return true;
+    }
+    return false;
+  }
+  rec();
+  return mode === 'count' ? count : g;
+}
+
+// Grade a puzzle by the hardest technique a person needs:
+// 0 singles · 1 locked candidates · 2 pairs · 3 triples, X-wing, XY-wing · 4 swordfish, quads · 5 beyond (chains / trial and error)
+function rate(puzzle) {
+  rate.left = 0;
+  const v = puzzle.slice(), c = new Array(81).fill(0);
+  for (let i = 0; i < 81; i++) if (!v[i]) { let m = 0x3FE; for (const p of PEERS[i]) if (v[p]) m &= ~(1 << v[p]); c[i] = m; }
+  const place = (i, d) => { v[i] = d; c[i] = 0; const keep = ~(1 << d); for (const p of PEERS[i]) c[p] &= keep; };
+  const elim = (cells, mask) => { let ch = false; for (const i of cells) if (!v[i] && (c[i] & mask)) { c[i] &= ~mask; ch = true; } return ch; };
+
+  function singles() {
+    for (let i = 0; i < 81; i++) if (!v[i] && popc(c[i]) === 1) { place(i, bits(c[i])[0]); return true; }
+    for (const u of UNITS) for (let d = 1; d <= 9; d++) {
+      const bit = 1 << d; let pos = -1, n = 0;
+      for (const i of u) { if (v[i] === d) { n = -99; break; } if (!v[i] && (c[i] & bit)) { pos = i; n++; } }
+      if (n === 1) { place(pos, d); return true; }
+    }
+    return false;
+  }
+  function locked() {
+    for (const box of BOXES) for (let d = 1; d <= 9; d++) {
+      const bit = 1 << d, cells = box.filter((i) => !v[i] && (c[i] & bit));
+      if (cells.length < 2) continue;
+      const b = BOX[cells[0]], r = ROW[cells[0]], cl = COL[cells[0]];
+      if (cells.every((i) => ROW[i] === r) && elim(ROWS[r].filter((i) => BOX[i] !== b), bit)) return true;
+      if (cells.every((i) => COL[i] === cl) && elim(COLS[cl].filter((i) => BOX[i] !== b), bit)) return true;
+    }
+    for (const line of ROWS.concat(COLS)) for (let d = 1; d <= 9; d++) {
+      const bit = 1 << d, cells = line.filter((i) => !v[i] && (c[i] & bit));
+      if (cells.length < 2) continue;
+      const b = BOX[cells[0]];
+      if (cells.every((i) => BOX[i] === b) && elim(BOXES[b].filter((i) => !line.includes(i)), bit)) return true;
+    }
+    return false;
+  }
+  function subsets(n) {
+    for (const u of UNITS) {
+      const empty = u.filter((i) => !v[i]);
+      if (empty.length <= n) continue;
+      const pool = empty.filter((i) => { const k = popc(c[i]); return k >= 2 && k <= n; });
+      for (const combo of combos(pool, n)) {
+        let m = 0; for (const i of combo) m |= c[i];
+        if (popc(m) === n && elim(empty.filter((i) => !combo.includes(i)), m)) return true;
+      }
+      const digits = [];
+      for (let d = 1; d <= 9; d++) { const k = empty.filter((i) => c[i] & (1 << d)).length; if (k >= 2 && k <= n) digits.push(d); }
+      for (const combo of combos(digits, n)) {
+        let dm = 0; const cells = new Set();
+        for (const d of combo) { dm |= 1 << d; for (const i of empty) if (c[i] & (1 << d)) cells.add(i); }
+        if (cells.size !== n) continue;
+        let ch = false;
+        for (const i of cells) if (c[i] & ~dm) { c[i] &= dm; ch = true; }
+        if (ch) return true;
+      }
+    }
+    return false;
+  }
+  function fish(n) {
+    for (let d = 1; d <= 9; d++) {
+      const bit = 1 << d;
+      for (const [base, cover, key, baseKey] of [[ROWS, COLS, COL, ROW], [COLS, ROWS, ROW, COL]]) {
+        const lines = [];
+        base.forEach((line, li) => {
+          const pos = line.filter((i) => !v[i] && (c[i] & bit)).map((i) => key[i]);
+          if (pos.length >= 2 && pos.length <= n) lines.push({ li, pos });
+        });
+        for (const combo of combos(lines, n)) {
+          const covers = new Set(); combo.forEach((o) => o.pos.forEach((p) => covers.add(p)));
+          if (covers.size !== n) continue;
+          const baseSet = new Set(combo.map((o) => o.li));
+          let ch = false;
+          for (const ci of covers) if (elim(cover[ci].filter((i) => !baseSet.has(baseKey[i])), bit)) ch = true;
+          if (ch) return true;
+        }
+      }
+    }
+    return false;
+  }
+  function xywing() {
+    for (let p = 0; p < 81; p++) {
+      if (v[p] || popc(c[p]) !== 2) continue;
+      const [a, b] = bits(c[p]);
+      const wings = PEERS[p].filter((i) => !v[i] && popc(c[i]) === 2);
+      for (const w1 of wings) {
+        if (!(c[w1] & (1 << a)) || (c[w1] & (1 << b))) continue;
+        const z = c[w1] & ~(1 << a);
+        for (const w2 of wings) {
+          if (w2 === w1 || c[w2] !== ((1 << b) | z)) continue;
+          if (elim(PEERS[w1].filter((i) => i !== p && i !== w2 && PEERS[w2].includes(i)), z)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  let level = 0;
+  for (let guard = 0; guard < 3000; guard++) {
+    if (v.every((x) => x)) return level;
+    if (singles()) continue;
+    if (locked()) { level = Math.max(level, 1); continue; }
+    if (subsets(2)) { level = Math.max(level, 2); continue; }
+    if (fish(2) || subsets(3) || xywing()) { level = Math.max(level, 3); continue; }
+    if (fish(3) || subsets(4)) { level = Math.max(level, 4); continue; }
+    rate.left = v.filter((x) => !x).length;   // how early it got stuck
+    return 5;
+  }
+  rate.left = 81;
+  return 5;
+}
+
+// clues: stop removing at this many (0 = remove as many as possible). min/max: allowed grade. ms: search time budget.
+const SPEC = {
+  easy:   { clues: 40, min: 0, max: 0, ms: 1500 },
+  medium: { clues: 31, min: 0, max: 1, ms: 2000 },
+  hard:   { clues: 0,  min: 1, max: 2, ms: 5000 },
+  expert: { clues: 0,  min: 3, max: 4, ms: 10000 },
+  insane: { clues: 0,  min: 5, max: 5, ms: 15000, stuckWith: 45 }
+};
+function makeOne(target) {
+  const sol = solve(new Array(81).fill(0), 'fill');
+  const puzzle = sol.slice();
+  let clues = 81;
+  for (const i of shuffle([...Array(81).keys()])) {
+    if (clues <= target) break;
+    const x = puzzle[i]; puzzle[i] = 0;
+    if (solve(puzzle, 'count', 2) !== 1) puzzle[i] = x; else clues--;
+  }
+  return { sol, puzzle };
+}
+function generate(diff) {
+  const sp = SPEC[diff] || SPEC.medium, t0 = Date.now();
+  let best = null, bestLvl = -1, tries = 0;
+  do {
+    const p = makeOne(sp.clues); tries++;
+    p.level = rate(p.puzzle);
+    const deepEnough = !sp.stuckWith || rate.left >= sp.stuckWith;
+    if (p.level >= sp.min && p.level <= sp.max && deepEnough) { p.tries = tries; return p; }
+    if (p.level <= sp.max && p.level > bestLvl) { best = p; bestLvl = p.level; }
+    else if (!best) best = p;
+  } while (Date.now() - t0 < sp.ms);
+  best.tries = tries;
+  return best;
+}
+</script>
+
 <script>
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
@@ -251,7 +460,8 @@ const NUDGE_EVERY_MIN   = 5;   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
 const FRESH_START_MIN   = 15;  // away this long and the play clock starts over
 const MISTAKE_DELAY_SEC = 10;  // Sudoku: seconds before a wrong number turns red
-const SUDOKU_CLUES = { easy: 40, medium: 32, hard: 25 };
+const HOLD_TO_LOCK_MS   = 450; // Sudoku: press-and-hold time to lock a number
+const DIFFICULTIES = ['easy', 'medium', 'hard', 'expert', 'insane'];
 
 /* ---------- helpers ---------- */
 const $ = (s) => document.querySelector(s);
@@ -260,7 +470,30 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function cap(w) { return w[0].toUpperCase() + w.slice(1); }
 function fmt(ms) { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+/* ---------- puzzle generator (runs in the background) ---------- */
+const Gen = (() => {
+  const src = document.getElementById('gen-src').textContent;
+  let worker = null, local = null;
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([src + '\nself.onmessage = (e) => self.postMessage(generate(e.data));'], { type: 'text/javascript' })));
+  } catch (e) { worker = null; }
+  const runLocal = (diff) => { if (!local) local = new Function(src + '\nreturn generate;')(); return local(diff); };
+  return {
+    make(diff) {
+      return new Promise((resolve) => {
+        if (!worker) { setTimeout(() => resolve(runLocal(diff)), 30); return; }
+        const w = worker;
+        const done = (e) => { w.removeEventListener('message', done); w.removeEventListener('error', fail); resolve(e.data); };
+        const fail = (e) => { if (e.preventDefault) e.preventDefault(); w.removeEventListener('message', done); w.removeEventListener('error', fail); worker = null; resolve(runLocal(diff)); };
+        w.addEventListener('message', done); w.addEventListener('error', fail);
+        w.postMessage(diff);
+      });
+    }
+  };
+})();
 
 /* ---------- navigation ---------- */
 let screen = 'menu';
@@ -376,59 +609,6 @@ const Sudoku = (() => {
     PEERS[i] = [];
     for (let j = 0; j < 81; j++) if (j !== i && (ROW[j] === ROW[i] || COL[j] === COL[i] || BOX[j] === BOX[i])) PEERS[i].push(j);
   }
-  const popc = (m) => { let n = 0; while (m) { m &= m - 1; n++; } return n; };
-
-  // Generic backtracking solver. mode 'count' counts up to limit; mode 'fill' builds a random full grid.
-  function solve(grid, mode, limit) {
-    const g = grid.slice(), R = new Int32Array(9), C = new Int32Array(9), B = new Int32Array(9);
-    for (let i = 0; i < 81; i++) {
-      const v = g[i]; if (!v) continue;
-      const bit = 1 << v;
-      if ((R[ROW[i]] | C[COL[i]] | B[BOX[i]]) & bit) return mode === 'count' ? 0 : null;
-      R[ROW[i]] |= bit; C[COL[i]] |= bit; B[BOX[i]] |= bit;
-    }
-    let count = 0;
-    function rec() {
-      let best = -1, bestMask = 0, bestN = 10;
-      for (let i = 0; i < 81; i++) {
-        if (g[i]) continue;
-        const m = ~(R[ROW[i]] | C[COL[i]] | B[BOX[i]]) & 0x3FE;
-        const n = popc(m);
-        if (n < bestN) { bestN = n; best = i; bestMask = m; if (n <= 1) break; }
-      }
-      if (best < 0) { count++; return true; }
-      if (bestN === 0) return false;
-      const r = ROW[best], c = COL[best], b = BOX[best];
-      const digits = [];
-      for (let v = 1; v <= 9; v++) if (bestMask & (1 << v)) digits.push(v);
-      if (mode === 'fill') shuffle(digits);
-      for (const v of digits) {
-        const bit = 1 << v;
-        g[best] = v; R[r] |= bit; C[c] |= bit; B[b] |= bit;
-        const done = rec();
-        if (mode === 'fill' && done) return true;
-        R[r] &= ~bit; C[c] &= ~bit; B[b] &= ~bit; g[best] = 0;
-        if (mode === 'count' && count >= limit) return true;
-      }
-      return false;
-    }
-    rec();
-    return mode === 'count' ? count : g;
-  }
-
-  function generate(diff) {
-    const sol = solve(new Array(81).fill(0), 'fill');
-    const puzzle = sol.slice();
-    let clues = 81;
-    const target = SUDOKU_CLUES[diff] || 32;
-    for (const i of shuffle([...Array(81).keys()])) {
-      if (clues <= target) break;
-      const v = puzzle[i]; puzzle[i] = 0;
-      if (solve(puzzle, 'count', 2) !== 1) puzzle[i] = v; else clues--;
-    }
-    return { sol, puzzle };
-  }
-
   let s = store.get(KEY, null);
   let flagTimer = null;
   const board = $('#su-board'), pad = $('#su-pad');
@@ -443,13 +623,29 @@ const Sudoku = (() => {
     if (COL[i] === 8) cls += ' lc';
     if (ROW[i] === 8) cls += ' lr';
     el.dataset.base = cls;
-    el.addEventListener('click', () => { if (!s) return; s.sel = i; save(); render(); });
+    el.addEventListener('click', () => {
+      if (!s) return;
+      s.sel = i;
+      if (s.lock && !s.givens[i] && !s.won) { input(s.lock); return; }
+      save(); render();
+    });
     board.appendChild(el); cells.push(el);
   }
   for (let d = 1; d <= 9; d++) {
     const b = document.createElement('button');
     b.className = 'num'; b.textContent = d;
-    b.addEventListener('click', () => input(d));
+    let holdTimer = null, held = false;
+    b.addEventListener('pointerdown', () => {
+      held = false; clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => { held = true; toggleLock(d); if (navigator.vibrate) navigator.vibrate(15); }, HOLD_TO_LOCK_MS);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, () => clearTimeout(holdTimer)));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      if (held) { held = false; return; }
+      if (s && s.lock) toggleLock(d);   // while locked, the pad switches or releases the lock
+      else input(d);
+    });
     pad.appendChild(b);
   }
 
@@ -475,7 +671,7 @@ const Sudoku = (() => {
         s.vals[i] = d; s.placed[i] = Date.now(); s.notes[i] = 0;
         for (const p of PEERS[i]) s.notes[p] &= ~(1 << d);   // auto-clear pencil marks
       }
-      if (s.vals.every((v, k) => v === s.sol[k])) s.won = true;
+      if (s.vals.every((v, k) => v === s.sol[k])) { s.won = true; s.lock = 0; }
     }
     save(); render();
     if (s.won) celebrate();
@@ -504,29 +700,29 @@ const Sudoku = (() => {
     save(); render();
   }
   function togglePencil() { if (!s) return; s.pencil = !s.pencil; save(); render(); }
+  function toggleLock(d) { if (!s || s.won) return; s.lock = s.lock === d ? 0 : d; save(); render(); }
 
+  let generating = false;
   function newGame(diff) {
-    $('#su-msg').textContent = 'Making a puzzle…';
-    setTimeout(() => {
-      const { sol, puzzle } = generate(diff);
+    if (generating) return;
+    generating = true;
+    $('#su-msg').textContent = 'Making a ' + diff + ' puzzle…';
+    Gen.make(diff).then(({ sol, puzzle }) => {
+      generating = false;
       s = {
         diff, sol, givens: puzzle.map((v) => v > 0), vals: puzzle.slice(),
         notes: new Array(81).fill(0), placed: new Array(81).fill(0),
-        sel: puzzle.indexOf(0), pencil: s ? s.pencil : false, won: false, undo: []
+        sel: puzzle.indexOf(0), pencil: s ? s.pencil : false, lock: 0, won: false, undo: []
       };
       save(); render();
-    }, 30);
+    });
   }
   function chooseDifficulty() {
     const inProgress = s && !s.won;
     Sheet.open(inProgress ? 'Start a new puzzle?' : 'New puzzle',
       inProgress ? 'Your current puzzle will be replaced.' : 'Pick a difficulty.',
-      [
-        { label: 'Easy', run: () => newGame('easy') },
-        { label: 'Medium', run: () => newGame('medium') },
-        { label: 'Hard', run: () => newGame('hard') },
-        { label: inProgress ? 'Keep current puzzle' : 'Cancel', style: 'plain' }
-      ]);
+      DIFFICULTIES.map((d) => ({ label: cap(d), run: () => newGame(d) }))
+        .concat([{ label: inProgress ? 'Keep current puzzle' : 'Cancel', style: 'plain' }]));
   }
   function celebrate() {
     Sheet.open('Solved!', 'Nicely done.', [
@@ -538,7 +734,7 @@ const Sudoku = (() => {
   function render() {
     if (!s) { board.style.visibility = 'hidden'; return; }
     board.style.visibility = '';
-    const sel = s.sel, sv = sel >= 0 ? s.vals[sel] : 0;
+    const sel = s.sel, sv = s.lock || (sel >= 0 ? s.vals[sel] : 0);
     for (let i = 0; i < 81; i++) {
       const el = cells[i];
       let cls = el.dataset.base;
@@ -557,12 +753,15 @@ const Sudoku = (() => {
     }
     const counts = new Array(10).fill(0);
     s.vals.forEach((v) => counts[v]++);
-    [...pad.children].forEach((b, k) => b.classList.toggle('done', counts[k + 1] >= 9));
+    [...pad.children].forEach((b, k) => { b.classList.toggle('done', counts[k + 1] >= 9); b.classList.toggle('locked', s.lock === k + 1); });
     pad.classList.toggle('pencil', s.pencil);
     $('#su-pencil').classList.toggle('on', s.pencil);
     $('#su-pencil-state').textContent = s.pencil ? 'ON' : 'OFF';
-    $('#su-title').textContent = 'Sudoku · ' + s.diff[0].toUpperCase() + s.diff.slice(1);
-    $('#su-msg').textContent = s.won ? 'Solved! Tap New for another.' : (s.pencil ? 'Pencil is on: numbers go in as notes.' : '');
+    $('#su-title').textContent = 'Sudoku · ' + cap(s.diff);
+    if (!generating) $('#su-msg').textContent = s.won ? 'Solved! Tap New for another.'
+      : s.lock ? `${s.lock} is locked: tap cells to ${s.pencil ? 'note' : 'place'} it. Tap ${s.lock} to unlock.`
+      : s.pencil ? 'Pencil is on: numbers go in as notes.'
+      : 'Tip: press and hold a number to lock it.';
     // schedule the next mistake flag
     clearTimeout(flagTimer);
     let next = Infinity;
@@ -592,7 +791,7 @@ const Sudoku = (() => {
     show() { render(); if (!s) chooseDifficulty(); },
     status() {
       if (!s) return 'Start a puzzle';
-      const d = s.diff[0].toUpperCase() + s.diff.slice(1);
+      const d = cap(s.diff);
       if (s.won) return d + ' · solved';
       const filled = s.vals.filter(Boolean).length;
       return `${d} · ${Math.round(filled / 81 * 100)}% filled`;
