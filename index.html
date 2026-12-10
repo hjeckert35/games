@@ -114,6 +114,7 @@
   .g-head .spacer { flex: 1; }
   .pill { background: var(--card); color: var(--accent); border-radius: 10px; padding: 10px 14px; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
   .pill:disabled { opacity: .35; }
+  .pill:focus, .tool:focus, .num:focus, .btn:focus { outline: none; }
   .g-board { --size: min(calc(100vw - 24px), 480px, calc(100dvh - 250px));
     width: var(--size); height: var(--size); margin: 0 auto; background: var(--board-bg); border-radius: 12px;
     padding: calc(var(--size) * .025); display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr);
@@ -138,6 +139,15 @@
   @media (prefers-color-scheme: dark) { .g-over { background: rgba(28,29,27,.85); } }
   .g-over h2 { margin: 0; font-size: 28px; }
   .g-over .row { display: flex; gap: 10px; }
+  .g-coach { min-height: 40px; margin: -4px 2px 8px; font-size: 14px; line-height: 1.35; color: var(--ink); text-align: center; display: flex; align-items: center; justify-content: center; }
+  .g-coach b { color: var(--accent); }
+  .g-coach.warn b { color: var(--err); }
+  .g-arrow { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: calc(var(--size) / 2.6);
+    color: rgba(255,255,255,.92); text-shadow: 0 2px 12px rgba(0,0,0,.35); font-weight: 700; animation: nudge 1.1s ease-in-out infinite; }
+  .g-arrow.hidden { display: none; }
+  @keyframes nudge { 0%,100% { transform: translate(0,0); opacity: .95; } 50% { transform: translate(var(--ax), var(--ay)); opacity: .7; } }
+  .g-over p { margin: 0; font-size: 15px; color: var(--ink); max-width: 280px; line-height: 1.4; }
+  .g-head .pill + .pill { margin-left: 2px; }
   .g-hint { text-align: center; color: var(--muted); font-size: 14px; margin-top: 14px; line-height: 1.6; }
   .g-hint .link { color: var(--accent); font-weight: 600; font-size: 14px; padding: 4px; }
   .sheet .rich { text-align: left; color: var(--ink); font-size: 15px; line-height: 1.45; margin: 4px 4px 12px; max-height: 60vh; overflow-y: auto; }
@@ -236,8 +246,10 @@
       <div class="score"><small>Score</small><b id="g-score">0</b></div>
       <div class="score"><small>Best</small><b id="g-best">0</b></div>
       <div class="spacer"></div>
+      <button class="pill" id="g-coach-btn">Coach</button>
       <button class="pill" id="g-undo">Undo</button>
     </div>
+    <div class="g-coach" id="g-coach"></div>
     <div class="g-board" id="g-board"></div>
     <div class="g-hint"><span id="g-how-line"></span><br><button class="link" id="g-how">How to play</button></div>
   </div>
@@ -1026,6 +1038,121 @@ const Sudoku = (() => {
 /* =====================================================================
    2048
    ===================================================================== */
+/* 2048 coach: looks a few moves ahead (expectimax) and scores boards with a "snake" pattern
+   that rewards keeping big tiles lined up from one corner. */
+const AI = (() => {
+  const DIRS = ['up', 'right', 'down', 'left'];
+  const LINES = {};
+  for (const d of DIRS) {
+    LINES[d] = [];
+    for (let k = 0; k < 4; k++) {
+      LINES[d].push(
+        d === 'left'  ? [k * 4, k * 4 + 1, k * 4 + 2, k * 4 + 3] :
+        d === 'right' ? [k * 4 + 3, k * 4 + 2, k * 4 + 1, k * 4] :
+        d === 'up'    ? [k, k + 4, k + 8, k + 12] : [k + 12, k + 8, k + 4, k]);
+    }
+  }
+  // returns { g, merged: [new tile values] } or null if the move changes nothing
+  function slide(g, dir) {
+    const out = g.slice(); let moved = false; const merged = [];
+    for (const idx of LINES[dir]) {
+      const vals = [];
+      for (const i of idx) if (g[i]) vals.push(g[i]);
+      const line = [];
+      for (let j = 0; j < vals.length; j++) {
+        if (vals[j] === vals[j + 1]) { line.push(vals[j] * 2); merged.push(vals[j] * 2); j++; }
+        else line.push(vals[j]);
+      }
+      while (line.length < 4) line.push(0);
+      for (let n = 0; n < 4; n++) { if (out[idx[n]] !== line[n]) moved = true; out[idx[n]] = line[n]; }
+    }
+    return moved ? { g: out, merged } : null;
+  }
+  const canMove = (g) => DIRS.some((d) => slide(g, d));
+
+  // snake weights, tried in all 8 orientations so any corner works
+  const W = [15, 14, 13, 12, 8, 9, 10, 11, 7, 6, 5, 4, 0, 1, 2, 3].map((e) => Math.pow(4, e));
+  const SYMS = [];
+  for (let t = 0; t < 8; t++) {
+    const map = [];
+    for (let i = 0; i < 16; i++) {
+      let r = (i / 4) | 0, c = i % 4;
+      for (let k = 0; k < t % 4; k++) { const nr = c, nc = 3 - r; r = nr; c = nc; }
+      if (t >= 4) c = 3 - c;
+      map.push(r * 4 + c);
+    }
+    SYMS.push(map);
+  }
+  function evaluate(g) {
+    let best = -Infinity;
+    for (const m of SYMS) { let s = 0; for (let i = 0; i < 16; i++) s += g[m[i]] * W[i]; if (s > best) best = s; }
+    return best;
+  }
+
+  function chance(g, depth, memo) {
+    const key = depth + ':' + g.join(',');
+    if (memo.has(key)) return memo.get(key);
+    const empty = []; for (let i = 0; i < 16; i++) if (!g[i]) empty.push(i);
+    let total = 0;
+    if (depth === 0 || !empty.length) total = evaluate(g);
+    else {
+      for (const i of empty) for (const [v, p] of [[2, 0.9], [4, 0.1]]) {
+        g[i] = v;
+        let best = -Infinity;
+        for (const d of DIRS) { const r = slide(g, d); if (r) best = Math.max(best, chance(r.g, depth - 1, memo)); }
+        if (best === -Infinity) best = 0;           // dead end
+        g[i] = 0;
+        total += p * best;
+      }
+      total /= empty.length;
+    }
+    memo.set(key, total);
+    return total;
+  }
+
+  function bestMove(g) {
+    const empties = g.filter((x) => !x).length;
+    const depth = empties >= 8 ? 1 : empties >= 4 ? 2 : 3;
+    const memo = new Map();
+    let best = null, bestScore = -Infinity;
+    for (const d of DIRS) {
+      const r = slide(g, d); if (!r) continue;
+      const sc = chance(r.g, depth, memo);
+      if (sc > bestScore) { bestScore = sc; best = { dir: d, result: r }; }
+    }
+    return best;
+  }
+
+  // Chance of still being alive after `depth` more moves, playing as safely as possible.
+  function survival(g, depth, memo = new Map()) {
+    if (depth === 0) return 1;
+    const key = depth + ':' + g.join(',');
+    if (memo.has(key)) return memo.get(key);
+    let best = 0;
+    for (const d of DIRS) {
+      const r = slide(g, d); if (!r) continue;
+      const empty = []; for (let i = 0; i < 16; i++) if (!r.g[i]) empty.push(i);
+      let p;
+      if (empty.length >= 5) p = 1;                 // plenty of room: safe for now
+      else {
+        p = 0;
+        for (const i of empty) for (const [v, pv] of [[2, 0.9], [4, 0.1]]) {
+          r.g[i] = v; p += pv * survival(r.g, depth - 1, memo); r.g[i] = 0;
+        }
+        p /= empty.length;
+      }
+      if (p > best) best = p;
+      if (best >= 0.999) break;
+    }
+    memo.set(key, best);
+    return best;
+  }
+  const SAFE_DEPTH = 5, SAFE_ODDS = 0.8;
+  const isSafe = (g) => survival(g, SAFE_DEPTH) >= SAFE_ODDS;
+
+  return { DIRS, slide, canMove, bestMove, survival, isSafe };
+})();
+
 const G2048 = (() => {
   const KEY = 'ga.2048';
   let s = store.get(KEY, null);
@@ -1035,6 +1162,25 @@ const G2048 = (() => {
   const overlay = document.createElement('div');
   overlay.className = 'g-over hidden';
   board.appendChild(overlay);
+  const arrow = document.createElement('div');
+  arrow.className = 'g-arrow hidden';
+  board.appendChild(arrow);
+  const coachEl = $('#g-coach');
+  function say(html, warn) { coachEl.innerHTML = html ? `<span>${html}</span>` : ''; coachEl.classList.toggle('warn', !!warn); }
+  function clearCoach() { say(''); arrow.classList.add('hidden'); }
+
+  // how many undos until a position with a good way forward (or -1 if none in history)
+  function undosToSafety(includeCurrent) {
+    if (includeCurrent && AI.isSafe(s.grid)) return 0;
+    for (let j = 1; j <= s.undo.length; j++) if (AI.isSafe(s.undo[s.undo.length - j].grid)) return j;
+    return -1;
+  }
+  function undoStatus() {
+    const k = undosToSafety(true);
+    if (k === 0) say('<b>Safe ground.</b> There\'s a solid way forward from here. Tap Coach if you want the move.');
+    else if (k > 0) say(`<b>Still in a tight spot.</b> Undo ${k} more ${k === 1 ? 'move' : 'moves'} to reach safe ground.`, true);
+    else say('<b>Still in a tight spot</b>, and nothing in your recent moves was much safer. Tap Coach for the best try.', true);
+  }
 
   function save() { store.set(KEY, s); }
   function addTile() {
@@ -1045,6 +1191,7 @@ const G2048 = (() => {
     return i;
   }
   function fresh() {
+    if (typeof clearCoach === 'function') clearCoach();
     const best = s ? s.best : 0;
     s = { grid: new Array(16).fill(0), score: 0, best, undo: [], won: false, over: false };
     const a = addTile(), b = addTile();
@@ -1079,6 +1226,7 @@ const G2048 = (() => {
       idx.forEach((i, n) => { if (grid[i] !== out[n]) moved = true; grid[i] = out[n]; });
     }
     if (!moved) return;
+    clearCoach();
     s.undo.push({ grid: s.grid.slice(), score: s.score });
     if (s.undo.length > 25) s.undo.shift();
     s.grid = grid; s.score += gained; s.best = Math.max(s.best, s.score);
@@ -1088,11 +1236,33 @@ const G2048 = (() => {
     s.over = !canMove();
     save(); render({ merged, added: [added], justWon });
   }
-  function undo() {
+  function undo(n = 1) {
     if (!s || !s.undo.length) return;
-    const u = s.undo.pop();
+    let u;
+    for (let k = 0; k < n && s.undo.length; k++) u = s.undo.pop();
     s.grid = u.grid; s.score = u.score; s.over = false;
+    arrow.classList.add('hidden');
     save(); render({});
+    undoStatus();
+  }
+  function coach() {
+    if (!s || s.over) return;
+    const b = AI.bestMove(s.grid);
+    if (!b) return;
+    const before = s.grid, r = b.result;
+    const maxB = Math.max(...before), maxA = Math.max(...r.g), big = r.merged.length ? Math.max(...r.merged) : 0;
+    const corners = [0, 3, 12, 15];
+    const why = [];
+    if (big >= 8) why.push(`merges into a ${big}`);
+    if (corners.some((i) => r.g[i] === maxA) && corners.some((i) => before[i] === maxB) && maxA >= 32) why.push('keeps your biggest tile in its corner');
+    if (!why.length) why.push('keeps the board the most open');
+    const sym = { up: '↑', right: '→', down: '↓', left: '←' }[b.dir];
+    const off = { up: ['0', '-12%'], right: ['12%', '0'], down: ['0', '12%'], left: ['-12%', '0'] }[b.dir];
+    arrow.textContent = sym;
+    arrow.style.setProperty('--ax', off[0]); arrow.style.setProperty('--ay', off[1]);
+    arrow.classList.remove('hidden');
+    const verb = touch ? `Swipe <b>${b.dir}</b>` : `Press <b>${sym}</b> (${b.dir})`;
+    say(`${verb}. It ${why.join(' and ')}.`);
   }
   function render(fx = {}) {
     if (!s) return;
@@ -1109,12 +1279,17 @@ const G2048 = (() => {
     $('#g-best').textContent = s.best;
     $('#g-undo').disabled = !s.undo.length;
     if (s.over) {
-      overlay.innerHTML = '<h2>No moves left</h2><div class="row"></div>';
+      clearCoach();
+      const k = s.undo.length ? undosToSafety(false) : -1;
+      const note = !s.undo.length ? ''
+        : k > 0 ? `Undo <b>${k}</b> ${k === 1 ? 'move' : 'moves'} to get back to safe ground.`
+        : 'Nothing in your last few moves was much safer, so undoing may not save this one.';
+      overlay.innerHTML = `<h2>No moves left</h2>${note ? `<p>${note}</p>` : ''}<div class="row"></div>`;
       const row = overlay.querySelector('.row');
-      const u = document.createElement('button'); u.className = 'btn soft small'; u.textContent = 'Undo'; u.onclick = undo;
-      const n = document.createElement('button'); n.className = 'btn primary small'; n.textContent = 'New game'; n.onclick = fresh;
-      if (s.undo.length) row.appendChild(u);
-      row.appendChild(n);
+      const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = label; b.onclick = fn; row.appendChild(b); };
+      if (k > 1) mk(`Undo ${k} moves`, 'primary', () => undo(k));
+      if (s.undo.length) mk(k === 1 ? 'Undo 1 move' : 'Undo 1', k === 1 ? 'primary' : 'soft', () => undo(1));
+      mk('New game', s.undo.length ? 'soft' : 'primary', () => { clearCoach(); fresh(); });
       overlay.classList.remove('hidden');
     } else if (fx.justWon) {
       overlay.innerHTML = '<h2>You made 2048!</h2><div class="row"></div>';
@@ -1144,6 +1319,7 @@ const G2048 = (() => {
     const dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' }[e.key];
     if (dir) { e.preventDefault(); move(dir); }
     if (e.key === 'z' || e.key === 'u') undo();
+    if (e.key === 'c') coach();
   });
   const touch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
   $('#g-how-line').textContent = touch
@@ -1168,6 +1344,10 @@ const G2048 = (() => {
       <p>Each merge adds the new tile's number to your score. Your best score is kept.</p>
       <h4>Game over</h4>
       <p>The game ends when the board is full and nothing can merge. <b>Undo</b> takes back your last moves (up to 25).</p>
+      <h4>Coach</h4>
+      <p>Tap <b>Coach</b> and an arrow shows the move it would make, with a short reason. It looks a few moves ahead to pick the strongest option.</p>
+      <h4>Getting unstuck</h4>
+      <p>When you undo, the game tells you whether you're on <b>safe ground</b> yet: a spot where careful play has a good chance of lasting several more moves. If the game ends, it tells you how many moves to undo to get there.</p>
       <h4>Tips</h4>
       <ul>
         <li>Keep your biggest tile tucked into one corner.</li>
@@ -1178,7 +1358,8 @@ const G2048 = (() => {
       [{ label: 'Got it', style: 'primary' }]);
   }
   $('#g-how').onclick = howToPlay;
-  $('#g-undo').onclick = undo;
+  $('#g-undo').onclick = () => undo(1);
+  $('#g-coach-btn').onclick = coach;
   $('#g-new').onclick = () => {
     if (s && !s.over && s.score > 0) {
       Sheet.open('Start a new game?', 'Your current game will be replaced. Your best score stays.', [
