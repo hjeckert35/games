@@ -337,6 +337,14 @@
   .yt-frame { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
   .yt-frame iframe, .yt-frame #yt-player { position: absolute; inset: 0; width: 100%; height: 100%; }
   .yt-now { padding: 12px 2px; }
+  .yt-tip { display: block; margin-top: 6px; }
+  /* sideways phone while a video plays: the player fills the screen (our own full screen, so breaks can still appear on top) */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #youtube .yt-frame { position: fixed; inset: 0; z-index: 15; border-radius: 0; aspect-ratio: auto;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: #000; }
+    #youtube .yt-frame #yt-player, #youtube .yt-frame iframe { position: static; width: 100%; height: 100%; }
+    .yt-tip { display: none; }
+  }
   .yt-now b { display: block; font-size: 16px; }
   .yt-now small { color: var(--muted); }
   .yt-end { text-align: center; padding: 40px 10px; }
@@ -436,7 +444,7 @@
   <div class="wrap">
     <div class="topbar">
       <button class="back" data-go="menu">‹ Games</button>
-      <span class="title">2048</span>
+      <span class="title" id="g-title">2048</span>
       <button class="act" id="g-new">New</button>
     </div>
     <div class="g-head">
@@ -1519,10 +1527,11 @@ const G2048 = (() => {
     s.grid[i] = Math.random() < 0.9 ? 2 : 4;
     return i;
   }
-  function fresh() {
+  function fresh(hard) {
     if (typeof clearCoach === 'function') clearCoach();
-    const best = s ? s.best : 0;
-    s = { grid: new Array(16).fill(0), score: 0, best, undo: [], won: false, over: false };
+    if (hard === undefined) hard = !!(s && s.hard);
+    const best = s ? s.best : 0, bestHard = s ? (s.bestHard || 0) : 0;
+    s = { grid: new Array(16).fill(0), score: 0, best, bestHard, hard, undo: [], won: false, over: false };
     const a = addTile(), b = addTile();
     save(); render({ added: [a, b] });
   }
@@ -1556,9 +1565,9 @@ const G2048 = (() => {
     }
     if (!moved) return;
     clearCoach();
-    s.undo.push({ grid: s.grid.slice(), score: s.score });
-    if (s.undo.length > 25) s.undo.shift();
-    s.grid = grid; s.score += gained; s.best = Math.max(s.best, s.score);
+    if (!s.hard) { s.undo.push({ grid: s.grid.slice(), score: s.score }); if (s.undo.length > 25) s.undo.shift(); }
+    s.grid = grid; s.score += gained;
+    if (s.hard) s.bestHard = Math.max(s.bestHard || 0, s.score); else s.best = Math.max(s.best, s.score);
     const added = addTile();
     let justWon = false;
     if (!s.won && s.grid.includes(2048)) { s.won = true; justWon = true; }
@@ -1605,12 +1614,14 @@ const G2048 = (() => {
       t.className = cls; t.textContent = v || '';
     });
     $('#g-score').textContent = s.score;
-    $('#g-best').textContent = s.best;
+    $('#g-best').textContent = s.hard ? (s.bestHard || 0) : s.best;
     $('#g-undo').disabled = !s.undo.length;
+    $('#g-undo').classList.toggle('hidden', !!s.hard);
+    $('#g-title').textContent = s.hard ? '2048 · Hard' : '2048';
     if (s.over) {
       clearCoach();
       const k = s.undo.length ? undosToSafety(false) : -1;
-      const note = !s.undo.length ? ''
+      const note = s.hard ? `Hard mode, no undo. Final score: <b>${s.score}</b>.` : !s.undo.length ? ''
         : k > 0 ? `Undo <b>${k}</b> ${k === 1 ? 'move' : 'moves'} to get back to safe ground.`
         : 'Nothing in your last few moves was much safer, so undoing may not save this one.';
       overlay.innerHTML = `<h2>No moves left</h2>${note ? `<p>${note}</p>` : ''}<div class="row"></div>`;
@@ -1618,7 +1629,8 @@ const G2048 = (() => {
       const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = label; b.onclick = fn; row.appendChild(b); };
       if (k > 1) mk(`Undo ${k} moves`, 'primary', () => undo(k));
       if (s.undo.length) mk(k === 1 ? 'Undo 1 move' : 'Undo 1', k === 1 ? 'primary' : 'soft', () => undo(1));
-      mk('New game', s.undo.length ? 'soft' : 'primary', () => { clearCoach(); fresh(); });
+      if (s.hard) { mk('New hard game', 'primary', () => fresh(true)); mk('Normal game', 'soft', () => fresh(false)); }
+      else mk('New game', s.undo.length ? 'soft' : 'primary', () => { clearCoach(); fresh(); });
       overlay.classList.remove('hidden');
     } else if (fx.justWon) {
       overlay.innerHTML = '<h2>You made 2048!</h2><div class="row"></div>';
@@ -1690,19 +1702,20 @@ const G2048 = (() => {
   $('#g-undo').onclick = () => undo(1);
   $('#g-coach-btn').onclick = coach;
   $('#g-new').onclick = () => {
-    if (s && !s.over && s.score > 0) {
-      Sheet.open('Start a new game?', 'Your current game will be replaced. Your best score stays.', [
-        { label: 'New game', style: 'primary', run: fresh },
-        { label: 'Keep playing', style: 'plain' }
+    const inProgress = s && !s.over && s.score > 0;
+    Sheet.open(inProgress ? 'Start a new game?' : 'New game',
+      (inProgress ? 'Your current game will be replaced. ' : '') + 'Hard mode has no undo, and keeps its own best score.', [
+        { label: 'Normal', style: 'primary', run: () => fresh(false) },
+        { label: 'Hard (no undo)', style: 'soft', run: () => fresh(true) },
+        { label: inProgress ? 'Keep playing' : 'Cancel', style: 'plain' }
       ]);
-    } else fresh();
   };
 
   return {
     show() {
       if (!s) fresh(); else render({});
     },
-    status() { return !s ? 'Start a game' : `Best ${s.best}` + (s.score && !s.over ? ` · now ${s.score}` : ''); }
+    status() { return !s ? 'Start a game' : (s.hard ? `Hard · best ${s.bestHard || 0}` : `Best ${s.best}`) + (s.score && !s.over ? ` · now ${s.score}` : ''); }
   };
 })();
 
@@ -2382,7 +2395,7 @@ const YouTube = (() => {
       if (current !== v) return;
       player = new YT.Player('yt-player', {
         videoId: v.id, host: 'https://www.youtube-nocookie.com',
-        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, start: Math.floor(progress[v.id] || 0) },
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, fs: 0, start: Math.floor(progress[v.id] || 0) },
         events: { onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED) finished(); } }
       });
       clearInterval(pollTimer);
@@ -2415,6 +2428,8 @@ const YouTube = (() => {
 
   // pause for breathers, resume after "Keep playing"
   document.addEventListener('breather:show', () => {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
     resumeAfterBreak = false;
     if (player && player.getPlayerState && player.getPlayerState() === 1) { player.pauseVideo(); resumeAfterBreak = true; }
   });
@@ -2447,7 +2462,8 @@ const YouTube = (() => {
     if (view === 'player' || view === 'ended') {
       if (view === 'player' && !document.getElementById('yt-player')) {
         body.innerHTML = `<div class="yt-frame"><div id="yt-player"></div></div>
-          <div class="yt-now"><b>${esc(current.title)}</b><small>${esc(current.channel)} · ${dur(current.dur)}</small></div>
+          <div class="yt-now"><b>${esc(current.title)}</b><small>${esc(current.channel)} · ${dur(current.dur)}</small>
+          <small class="yt-tip">Turn your phone sideways for full screen.</small></div>
           <button class="btn soft" id="yt-back">Back to feed</button>`;
         $('#yt-back').onclick = backToFeed;
       } else if (view === 'ended') {
