@@ -344,9 +344,7 @@
       box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: #000;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     /* keep the player an exact 16:9 box inside the safe area, so nothing sits under the notch or rounded corners */
-    #youtube .yt-frame #yt-player, #youtube .yt-frame iframe { position: static; flex: none; aspect-ratio: 16 / 9; height: auto;
-      width: min(100%, calc((100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
-      width: min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)); max-height: 100%; }
+    #youtube .yt-frame #yt-player, #youtube .yt-frame iframe { position: static; flex: none; max-width: 100%; max-height: 100%; }
     .yt-tip { display: none; }
   }
   .yt-now b { display: block; font-size: 16px; }
@@ -2400,12 +2398,24 @@ const YouTube = (() => {
       player = new YT.Player('yt-player', {
         videoId: v.id, host: 'https://www.youtube-nocookie.com',
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, fs: 0, start: Math.floor(progress[v.id] || 0) },
-        events: { onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED) finished(); } }
+        events: { onReady: fitPlayer, onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED) finished(); } }
       });
       clearInterval(pollTimer);
       pollTimer = setInterval(track, 5000);
     });
   }
+  // Sideways: size the player to an exact 16:9 box in pixels, so YouTube never crops the picture
+  function fitPlayer() {
+    const fr = document.querySelector('#youtube .yt-frame'), ifr = fr && fr.querySelector('iframe');
+    if (!ifr) return;
+    if (!matchMedia('(orientation: landscape) and (max-height: 540px)').matches) { ifr.style.width = ''; ifr.style.height = ''; return; }
+    const cs = getComputedStyle(fr);
+    const W = fr.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const H = fr.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const w = Math.floor(Math.min(W, H * 16 / 9));
+    ifr.style.width = w + 'px'; ifr.style.height = Math.floor(w * 9 / 16) + 'px';
+  }
+  ['resize', 'orientationchange'].forEach((ev) => window.addEventListener(ev, () => { fitPlayer(); setTimeout(fitPlayer, 150); setTimeout(fitPlayer, 500); }));
   function track() {
     if (!player || !player.getCurrentTime || !current) return;
     const t = player.getCurrentTime(), d = player.getDuration() || current.dur;
