@@ -412,6 +412,7 @@
       </button>
     </div>
     <div class="playtime" id="m-time"></div>
+    <div class="playtime" id="m-ver" style="margin-top:8px;opacity:.7"></div>
   </div>
 </section>
 
@@ -778,6 +779,7 @@ function generate(diff) {
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
+const APP_VERSION = '2026-12-14.3';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -2408,10 +2410,13 @@ const YouTube = (() => {
   function fitPlayer() {
     const fr = document.querySelector('#youtube .yt-frame'), ifr = fr && fr.querySelector('iframe');
     if (!ifr) return;
-    if (!matchMedia('(orientation: landscape) and (max-height: 540px)').matches) { ifr.style.width = ''; ifr.style.height = ''; return; }
+    if (!matchMedia('(orientation: landscape) and (max-height: 540px)').matches) { fr.style.width = ''; fr.style.height = ''; ifr.style.width = ''; ifr.style.height = ''; return; }
+    // size from the real visible window, not CSS viewport units (iOS home-screen apps can report those wrong)
+    const VW = window.innerWidth, VH = window.innerHeight;
+    fr.style.width = VW + 'px'; fr.style.height = VH + 'px';
     const cs = getComputedStyle(fr);
-    const W = fr.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const H = fr.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const W = VW - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const H = VH - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     const w = Math.floor(Math.min(W, H * 16 / 9));
     ifr.style.width = w + 'px'; ifr.style.height = Math.floor(w * 9 / 16) + 'px';
   }
@@ -2622,6 +2627,25 @@ const MenuLayout = (() => {
   apply();
   return { apply, stop() { if (editing) { editing = false; picked = null; save(); apply(); } } };
 })();
+
+/* ---------- Version label + update check (home-screen apps can hold on to old copies) ---------- */
+$('#m-ver').textContent = 'Version ' + APP_VERSION;
+let updateShown = false;
+async function checkForUpdate() {
+  if (updateShown) return;
+  try {
+    const url = location.origin + location.pathname;
+    const html = await fetch(url, { cache: 'reload' }).then((r) => r.text());   // also refreshes the stored copy
+    const m = /const APP_VERSION = '([^']+)'/.exec(html);
+    if (m && m[1] !== APP_VERSION) {
+      updateShown = true;
+      Sheet.open('Update ready', `A newer version of the app is available (${m[1]}).`,
+        [{ label: 'Update now', style: 'primary', run: () => location.reload() }, { label: 'Later', style: 'plain' }]);
+    }
+  } catch (e) {}
+}
+setTimeout(checkForUpdate, 1500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkForUpdate, 1500); });
 
 /* ---------- Talkspace hand-off ---------- */
 $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
