@@ -239,6 +239,39 @@
   @media (prefers-color-scheme: dark) { .ico.wk { background: #33402c; } .ico.tx { background: #2c3644; } }
   .steps-in { width: 100%; font: inherit; font-size: 28px; text-align: center; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
     background: var(--bg); color: var(--ink); margin: 4px 0 4px; -webkit-user-select: text; user-select: text; }
+
+  /* ---------- Steps log ---------- */
+  .ico.st { background: #fde7d6; font-size: 24px; }
+  @media (prefers-color-scheme: dark) { .ico.st { background: #4a3324; } }
+  .sl-hero { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 10px 0 16px; }
+  .sl-flame { font-size: 54px; filter: grayscale(1); opacity: .4; }
+  .sl-flame.lit { filter: none; opacity: 1; animation: flicker 1.6s ease-in-out infinite alternate; }
+  @keyframes flicker { from { transform: scale(1) rotate(-2deg); } to { transform: scale(1.06) rotate(2deg); } }
+  .sl-streak b { display: block; font-size: 46px; line-height: 1; }
+  .sl-streak span { color: var(--muted); font-size: 14px; }
+  .sl-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .sl-stats div { background: var(--card); border-radius: 14px; padding: 12px 6px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .sl-stats b { display: block; font-size: 22px; }
+  .sl-stats small { color: var(--muted); font-size: 12px; }
+  .sl-h { margin: 22px 2px 8px; font-size: 15px; color: var(--accent); }
+  .sl-cal-head, .sl-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .sl-cal-head span { text-align: center; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .sl-day { aspect-ratio: 1; border-radius: 10px; background: var(--card); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 11px; color: var(--muted); border: 1.5px dashed var(--line); padding: 0; }
+  .sl-day b { font-size: 13px; color: var(--ink); }
+  .sl-day.hit { background: var(--w-green); border: 0; color: rgba(255,255,255,.85); }
+  .sl-day.hit b { color: #fff; }
+  .sl-day.miss { background: var(--key-bg); border: 0; }
+  .sl-day.today { outline: 2px solid var(--accent); }
+  .sl-day.future { visibility: hidden; }
+  .sl-note { color: var(--muted); font-size: 13px; text-align: center; margin: 8px 0 0; }
+  .sl-badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-bottom: 20px; }
+  .sl-badge { background: var(--card); border-radius: 14px; padding: 12px 6px; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .sl-badge i { display: block; font-style: normal; font-size: 28px; }
+  .sl-badge b { display: block; font-size: 13px; margin-top: 4px; }
+  .sl-badge small { color: var(--muted); font-size: 11px; }
+  .sl-badge.locked i { filter: grayscale(1); opacity: .35; }
+  .sl-badge.locked b { color: var(--muted); }
   .ico.wd { background: var(--w-green); color: #fff; }
   .ico.cw { background: #2b2a28; color: #fff; font-size: 13px; letter-spacing: 1px; }
   @media (prefers-color-scheme: dark) { .ico.cw { background: #ecebe6; color: #1c1d1b; } }
@@ -394,6 +427,10 @@
         <div class="ico cn"><i style="background:#f9df6d"></i><i style="background:#a0c35a"></i><i style="background:#b0c4ef"></i><i style="background:#ba81c5"></i></div>
         <div><div class="name">Connections</div><div class="status" id="m-cn"></div></div>
       </button>
+      <button class="tile" data-go="steps">
+        <div class="ico st">🔥</div>
+        <div><div class="name">Steps</div><div class="status" id="m-steps"></div></div>
+      </button>
       <button class="tile" id="m-walk">
         <div class="ico wk">👟</div>
         <div><div class="name">10-min walk</div><div class="status" id="m-walk-st">Phone in pocket</div></div>
@@ -522,6 +559,32 @@
 </section>
 
 <div class="toast" id="toast"></div>
+
+<!-- ================= STEPS ================= -->
+<section id="steps" class="screen hidden">
+  <div class="wrap">
+    <div class="topbar">
+      <button class="back" data-go="menu">‹ Games</button>
+      <span class="title">Steps</span>
+      <button class="act" id="sl-log">Log</button>
+    </div>
+    <div class="sl-hero">
+      <div class="sl-flame" id="sl-flame">🔥</div>
+      <div class="sl-streak"><b id="sl-streak">0</b><span id="sl-streak-lbl">day streak of 10K+</span></div>
+    </div>
+    <div class="sl-stats">
+      <div><b id="sl-best">0</b><small>Best streak</small></div>
+      <div><b id="sl-month">0</b><small>10K days this month</small></div>
+      <div><b id="sl-avg">–</b><small>7-day average</small></div>
+    </div>
+    <h4 class="sl-h">Last 5 weeks</h4>
+    <div class="sl-cal-head"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+    <div class="sl-cal" id="sl-cal"></div>
+    <p class="sl-note">Tap a day to add or fix its steps.</p>
+    <h4 class="sl-h">Badges</h4>
+    <div class="sl-badges" id="sl-badges"></div>
+  </div>
+</section>
 
 <!-- ================= YOUTUBE ================= -->
 <section id="youtube" class="screen hidden">
@@ -779,7 +842,7 @@ function generate(diff) {
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-14.4';
+const APP_VERSION = '2026-12-15.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -839,6 +902,7 @@ function go(name) {
   if (name === 'crossword') Crossword.show();
   if (name === 'connections') Connections.show();
   if (name === 'youtube') YouTube.show();
+  if (name === 'steps') StepLog.show();
   Breather.onEnter();
 }
 document.addEventListener('click', (e) => {
@@ -870,7 +934,7 @@ $('#sheet-bg').addEventListener('click', (e) => { if (e.target.id === 'sheet-bg'
 const Breather = {
   st: store.get('ga.timer', { elapsed: 0, last: 0 }),
   lastTick: 0, showing: false, timers: [],
-  inGame() { return screen !== 'menu'; },
+  inGame() { return screen !== 'menu' && screen !== 'steps'; },
   save() { store.set('ga.timer', this.st); },
   freshCheck() {
     if (this.st.last && Date.now() - this.st.last > FRESH_START_MIN * 60000) { this.st.elapsed = 0; this.st.count = 0; this.save(); }
@@ -2250,6 +2314,7 @@ const Menu = {
     $('#m-cw').textContent = Crossword.status();
     $('#m-cn').textContent = Connections.status();
     $('#m-yt').textContent = YouTube.status();
+    if (typeof StepLog !== 'undefined') $('#m-steps').textContent = StepLog.status();
     if (typeof walkStatus === 'function') walkStatus();
     const el = Breather.st.elapsed, limit = NUDGE_EVERY_MIN * 60000;
     $('#m-time').textContent = Breather.st.exercise ? `Games unlock after ${EXERCISE_TEXT}.`
@@ -2576,7 +2641,7 @@ function maybeAskSteps() {
   askSteps();
 }
 setInterval(walkStatus, 30000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(maybeAskSteps, 400); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (!StepLog.maybeAskYesterday()) maybeAskSteps(); }, 400); });
 
 /* ---------- Menu layout: reorder and hide apps ---------- */
 const MenuLayout = (() => {
@@ -2647,6 +2712,116 @@ async function checkForUpdate() {
 setTimeout(checkForUpdate, 1500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkForUpdate, 1500); });
 
+/* ---------- Daily step log: yesterday's steps, streaks and badges ---------- */
+const StepLog = (() => {
+  const GOAL = 10000;
+  const BADGES = [
+    { n: 1, icon: '👟', name: 'First 10K' }, { n: 3, icon: '🔥', name: '3-day streak' }, { n: 7, icon: '⭐', name: 'One week strong' },
+    { n: 14, icon: '💪', name: 'Two weeks' }, { n: 30, icon: '🏆', name: '30-day streak' }, { n: 100, icon: '👑', name: '100 days' }
+  ];
+  let days = store.get('ga.steps.days', {});
+  const save = () => store.set('ga.steps.days', days);
+  const key = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const fmtDay = (d) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  const hit = (k) => days[k] != null && days[k] >= GOAL;
+
+  // streak ending yesterday (today counts too once it's logged as a 10K day)
+  function streakInfo() {
+    const today = new Date();
+    let d = hit(key(today)) ? today : addDays(today, -1), cur = 0;
+    while (hit(key(d))) { cur++; d = addDays(d, -1); }
+    let best = 0, run = 0;
+    Object.keys(days).sort().forEach((k, i, arr) => {
+      if (!hit(k)) { run = 0; return; }
+      const prev = i > 0 ? arr[i - 1] : null;
+      const contiguous = prev && hit(prev) && key(addDays(new Date(k + 'T12:00'), -1)) === prev;
+      run = contiguous ? run + 1 : 1; best = Math.max(best, run);
+    });
+    return { cur, best: Math.max(best, cur) };
+  }
+  function record(k, steps) {
+    const before = streakInfo().best;
+    days[k] = steps; save();
+    const { cur, best } = streakInfo();
+    return { cur, best, newBadge: BADGES.filter((b) => best >= b.n && before < b.n).pop() };
+  }
+  function askDay(d, isYesterday) {
+    const k = key(d), had = days[k];
+    Sheet.open(isYesterday ? 'Yesterday\'s steps' : 'Steps for ' + fmtDay(d),
+      `<p>${isYesterday ? 'How many steps did you get yesterday, ' + fmtDay(d) + '?' : 'Enter the step count from your Watch for this day.'}</p>
+       <input class="steps-in" id="sl-in" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="${had != null ? had : ''}">
+       <p style="color:var(--muted);text-align:center;margin-top:6px">Check the Fitness or Health app for ${isYesterday ? "yesterday's" : 'that day\'s'} total.</p>`,
+      [{ label: 'Save', style: 'primary', run: () => {
+          const v = parseInt(($('#sl-in').value || '').replace(/\D/g, ''), 10);
+          if (isNaN(v)) return;
+          const r = record(k, v);
+          if (screen === 'steps') render();
+          if (typeof Menu !== 'undefined' && screen === 'menu') Menu.render();
+          celebrate(v, r);
+        } },
+       ...(had != null && !isYesterday ? [{ label: 'Clear this day', style: 'plain', run: () => { delete days[k]; save(); render(); } }] : []),
+       { label: isYesterday ? 'Skip' : 'Cancel', style: 'plain' }]);
+    setTimeout(() => { const i = $('#sl-in'); if (i) i.focus(); }, 300);
+  }
+  function celebrate(v, r) {
+    if (v >= GOAL) {
+      const badge = r.newBadge ? `<p style="text-align:center;font-size:40px;margin:6px 0 0">${r.newBadge.icon}</p><p style="text-align:center"><b>New badge: ${r.newBadge.name}</b></p>` : '';
+      Sheet.open(`10K day! 🔥 ${r.cur}-day streak`,
+        `<p style="text-align:center">${n0(v)} steps. ${r.cur > 1 ? `That's ${r.cur} days in a row.` : 'Streak started. Do it again today.'}</p>${badge}`,
+        [{ label: 'Nice', style: 'primary' }, { label: 'See my streak', style: 'plain', run: () => go('steps') }]);
+    } else {
+      Sheet.open(`${n0(GOAL - v)} short`, `${n0(v)} steps. Close, and today's a fresh start. A 10-minute walk now and then adds up fast.`,
+        [{ label: 'Got it', style: 'primary' }, { label: 'See my steps', style: 'plain', run: () => go('steps') }]);
+    }
+  }
+  function maybeAskYesterday() {
+    if (!$('#sheet-bg').classList.contains('hidden') || !$('#breather').classList.contains('hidden')) return false;
+    const todayK = key(new Date());
+    if (store.get('ga.steps.yAsked', '') === todayK) return false;
+    const y = addDays(new Date(), -1);
+    store.set('ga.steps.yAsked', todayK);
+    if (days[key(y)] != null) return false;
+    askDay(y, true);
+    return true;
+  }
+  function render() {
+    const { cur, best } = streakInfo();
+    $('#sl-streak').textContent = cur;
+    $('#sl-streak-lbl').textContent = cur === 1 ? 'day streak of 10K+' : 'day streak of 10K+';
+    $('#sl-flame').classList.toggle('lit', cur > 0);
+    $('#sl-best').textContent = best;
+    const now = new Date(), ym = key(now).slice(0, 7);
+    $('#sl-month').textContent = Object.keys(days).filter((k) => k.startsWith(ym) && hit(k)).length;
+    const last7 = [...Array(7)].map((_, i) => days[key(addDays(now, -1 - i))]).filter((v) => v != null);
+    $('#sl-avg').textContent = last7.length ? n0(last7.reduce((a, b) => a + b, 0) / last7.length) : '–';
+    // 5-week calendar ending this week (Mon-Sun)
+    const cal = $('#sl-cal'); cal.innerHTML = '';
+    const dow = (now.getDay() + 6) % 7, start = addDays(now, -dow - 28);
+    for (let i = 0; i < 35; i++) {
+      const d = addDays(start, i), k = key(d), v = days[k];
+      const b = document.createElement('button');
+      const future = d > now && k !== key(now);
+      b.className = 'sl-day' + (future ? ' future' : '') + (v != null ? (v >= GOAL ? ' hit' : ' miss') : '') + (k === key(now) ? ' today' : '');
+      b.innerHTML = `<span>${d.getDate()}</span>${v != null ? `<b>${v >= 1000 ? (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : v}</b>` : ''}`;
+      if (!future) b.onclick = () => askDay(d, false);
+      cal.appendChild(b);
+    }
+    $('#sl-badges').innerHTML = BADGES.map((bd) => `<div class="sl-badge ${best >= bd.n ? '' : 'locked'}"><i>${bd.icon}</i><b>${bd.name}</b><small>${bd.n === 1 ? 'Hit 10K once' : bd.n + ' days in a row'}</small></div>`).join('');
+  }
+  $('#sl-log').onclick = () => askDay(addDays(new Date(), -1), false);
+  return {
+    show: render,
+    maybeAskYesterday,
+    status() {
+      const { cur } = streakInfo();
+      const y = key(addDays(new Date(), -1));
+      if (days[y] == null) return 'Log yesterday';
+      return cur ? `🔥 ${cur}-day streak` : 'Start a streak today';
+    }
+  };
+})();
+
 /* ---------- Talkspace hand-off ---------- */
 $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
   'Close this app and open <b>Talkspace</b>. Swipe up from the bottom of the screen, swipe this app away, then tap Talkspace on your home screen.',
@@ -2656,7 +2831,7 @@ $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
 Breather.start();
 go(store.get('ga.screen', 'menu'));
 walkStatus();
-setTimeout(maybeAskSteps, 600);
+setTimeout(() => { if (!StepLog.maybeAskYesterday()) maybeAskSteps(); }, 600);
 </script>
 </body>
 </html>
