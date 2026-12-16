@@ -132,7 +132,7 @@
   .pill { background: var(--card); color: var(--accent); border-radius: 10px; padding: 10px 14px; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
   .pill:disabled { opacity: .35; }
   .pill:focus, .tool:focus, .num:focus, .btn:focus { outline: none; }
-  .g-board { --size: min(calc(100vw - 24px), 480px, calc(100dvh - 250px));
+  .g-board { --size: min(calc(100vw - 24px), 480px, calc(100dvh - 268px));
     width: var(--size); height: var(--size); margin: 0 auto; background: var(--board-bg); border-radius: 12px;
     padding: calc(var(--size) * .025); display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr);
     gap: calc(var(--size) * .025); position: relative; touch-action: none; }
@@ -159,6 +159,22 @@
   .g-coach { min-height: 40px; margin: -4px 2px 8px; font-size: 14px; line-height: 1.35; color: var(--ink); text-align: center; display: flex; align-items: center; justify-content: center; }
   .g-coach b { color: var(--accent); }
   .g-coach.warn b { color: var(--err); }
+  .g-coach .cw { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; }
+  .g-coach .cw .txt { flex: 1; }
+  .g-coach .cw .btns { display: flex; flex-direction: column; gap: 4px; }
+  .g-coach .cw button { border-radius: 8px; padding: 5px 10px; font-weight: 600; font-size: 13px; white-space: nowrap; background: var(--card); color: var(--accent); }
+  .g-coach .cw button.play1 { background: var(--accent); color: var(--accent-ink); }
+  .g-head .pill { padding: 10px 10px; }
+  .g-head .score { padding: 6px 10px; min-width: 64px; }
+  .g-head { gap: 6px; }
+  .g-coach { min-height: 58px; }
+  #g-auto.on { background: var(--accent); color: var(--accent-ink); }
+  .cmp-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+  .cmp-row:last-child { border-bottom: 0; }
+  .cmp-row .ar { font-size: 22px; width: 26px; text-align: center; }
+  .cmp-row .tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+  .cmp-row .tag.best { color: var(--accent); }
+  .cmp-row .tag.bad { color: var(--err); }
   .g-arrow { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: calc(var(--size) / 2.6);
     color: rgba(255,255,255,.92); text-shadow: 0 2px 12px rgba(0,0,0,.35); font-weight: 700; animation: nudge 1.1s ease-in-out infinite; }
   .g-arrow.hidden { display: none; }
@@ -524,6 +540,7 @@
       <div class="score"><small>Best</small><b id="g-best">0</b></div>
       <div class="spacer"></div>
       <button class="pill" id="g-coach-btn">Coach</button>
+      <button class="pill" id="g-auto">Auto</button>
       <button class="pill" id="g-undo">Undo</button>
     </div>
     <div class="g-coach" id="g-coach"></div>
@@ -4285,7 +4302,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-15.2';
+const APP_VERSION = '2026-12-16.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -4999,7 +5016,19 @@ const AI = (() => {
   const SAFE_DEPTH = 5, SAFE_ODDS = 0.8;
   const isSafe = (g) => survival(g, SAFE_DEPTH) >= SAFE_ODDS;
 
-  return { DIRS, slide, canMove, bestMove, survival, isSafe };
+  // every legal move with its look-ahead value, best first
+  function rankMoves(g) {
+    const empties = g.filter((x) => !x).length;
+    const depth = empties >= 8 ? 1 : empties >= 4 ? 2 : 3;
+    const memo = new Map(), out = [];
+    for (const d of DIRS) {
+      const r = slide(g, d); if (!r) continue;
+      out.push({ dir: d, result: r, value: chance(r.g, depth, memo) });
+    }
+    return out.sort((a, b) => b.value - a.value);
+  }
+
+  return { DIRS, slide, canMove, bestMove, rankMoves, survival, isSafe };
 })();
 
 const G2048 = (() => {
@@ -5041,6 +5070,7 @@ const G2048 = (() => {
   }
   function fresh(hard) {
     if (typeof clearCoach === 'function') clearCoach();
+    if (typeof stopAuto === 'function') stopAuto();
     if (hard === undefined) hard = !!(s && s.hard);
     const best = s ? s.best : 0, bestHard = s ? (s.bestHard || 0) : 0;
     s = { grid: new Array(16).fill(0), score: 0, best, bestHard, hard, undo: [], won: false, over: false };
@@ -5061,8 +5091,9 @@ const G2048 = (() => {
     if (dir === 'up')    return [k, k + 4, k + 8, k + 12];
     return [k + 12, k + 8, k + 4, k];
   }
-  function move(dir) {
+  function move(dir, fromAuto) {
     if (!s || s.over) return;
+    if (!fromAuto) stopAuto();
     const grid = s.grid.slice(); let gained = 0, moved = false; const merged = [];
     for (let k = 0; k < 4; k++) {
       const idx = lineIdx(dir, k);
@@ -5087,6 +5118,7 @@ const G2048 = (() => {
     save(); render({ merged, added: [added], justWon });
   }
   function undo(n = 1) {
+    stopAuto();
     if (!s || !s.undo.length) return;
     let u;
     for (let k = 0; k < n && s.undo.length; k++) u = s.undo.pop();
@@ -5095,25 +5127,146 @@ const G2048 = (() => {
     save(); render({});
     undoStatus();
   }
+  // ---- coach: explain the pick ----
+  const SYM = { up: '↑', right: '→', down: '↓', left: '←' };
+  const CAP = (d) => d[0].toUpperCase() + d.slice(1);
+  const CORNER_NAME = { 0: 'top-left', 3: 'top-right', 12: 'bottom-left', 15: 'bottom-right' };
+  const EDGE_NAME = { r0: 'top row', r3: 'bottom row', c0: 'left column', c3: 'right column' };
+  const edgeCells = (e) => e[0] === 'r' ? [0, 1, 2, 3].map((c) => +e[1] * 4 + c) : [0, 1, 2, 3].map((r) => r * 4 + +e[1]);
+  function anchorOf(g) {
+    // the corner holding the biggest tile (if any), and its fuller edge
+    const mx = Math.max(...g);
+    const c = [12, 15, 0, 3].find((i) => g[i] === mx);
+    if (c === undefined) return { mx, corner: null, edge: null };
+    const r = (c / 4) | 0, col = c % 4;
+    const edges = ['r' + r, 'c' + col];
+    const sum = (e) => edgeCells(e).reduce((a, i) => a + g[i], 0);
+    return { mx, corner: c, edge: sum(edges[0]) >= sum(edges[1]) ? edges[0] : edges[1] };
+  }
+  const pairsReady = (g) => {
+    let n = 0;
+    for (let i = 0; i < 16; i++) {
+      if (!g[i]) continue;
+      if (i % 4 < 3 && g[i] === g[i + 1]) n++;
+      if (i < 12 && g[i] === g[i + 4]) n++;
+    }
+    return n;
+  };
+  function describe(g, m, anchor) {
+    const r = m.result, after = r.g;
+    const gain = r.merged.reduce((a, v) => a + v, 0);
+    const big = r.merged.length ? Math.max(...r.merged) : 0;
+    const empties = after.filter((v) => !v).length;
+    const keepsCorner = anchor.corner === null ? null : after[anchor.corner] === anchor.mx;
+    const gap = anchor.edge ? edgeCells(anchor.edge).filter((i) => !after[i]).length : 0;
+    return { dir: m.dir, value: m.value, gain, big, merges: r.merged.length, empties, keepsCorner, gap, pairs: pairsReady(after) };
+  }
+  function analyse() {
+    const ranked = AI.rankMoves(s.grid);
+    if (!ranked.length) return null;
+    const anchor = anchorOf(s.grid);
+    const info = ranked.map((m) => describe(s.grid, m, anchor));
+    const best = info[0];
+    const maxEmpty = Math.max(...info.map((x) => x.empties));
+    const maxGain = Math.max(...info.map((x) => x.gain));
+    const reasons = [];
+    if (best.big >= 8) reasons.push(best.merges > 1
+      ? `Makes ${best.merges} merges, the biggest a <b>${best.big}</b> (+${best.gain} points).`
+      : `Merges two ${best.big / 2}s into a <b>${best.big}</b> (+${best.gain} points).`);
+    else if (best.merges > 1) reasons.push(`Makes ${best.merges} small merges (+${best.gain} points).`);
+    if (anchor.corner !== null && anchor.mx >= 32 && best.keepsCorner)
+      reasons.push(`Keeps your <b>${anchor.mx}</b> anchored in the ${CORNER_NAME[anchor.corner]} corner.`);
+    if (anchor.edge && anchor.mx >= 32 && best.gap === 0)
+      reasons.push(`Keeps your ${EDGE_NAME[anchor.edge]} full, so a new tile can't land in it and block your chain.`);
+    if (best.empties === maxEmpty && info.length > 1 && info.some((x) => x.empties < best.empties))
+      reasons.push(`Leaves the most room: ${best.empties} empty squares.`);
+    if (best.pairs >= 2) reasons.push(`Lines up ${best.pairs} pairs that can merge next turn.`);
+    if (!reasons.length) reasons.push('Keeps the board tidiest a few moves out (no big swing either way).');
+
+    const why = (x) => {
+      const bits = [];
+      if (best.keepsCorner && x.keepsCorner === false) bits.push(`pulls your ${anchor.mx} out of its corner`);
+      if (anchor.edge && best.gap === 0 && x.gap > 0) bits.push(`opens a gap in your ${EDGE_NAME[anchor.edge]} where a stray 2 can land`);
+      if (x.gain < maxGain && best.gain > x.gain && best.gain > 0) bits.push(x.gain ? `scores less (+${x.gain})` : 'misses the merge');
+      if (x.empties < best.empties) bits.push(`leaves less room (${x.empties} empty)`);
+      if (!bits.length) bits.push('looks fine now, but leads to messier boards a few moves out');
+      return bits.slice(0, 2).join(' and ');
+    };
+    const grade = (x) => {
+      const q = best.value > 0 ? x.value / best.value : 1;
+      return q >= 0.97 ? 'close second' : q >= 0.85 ? 'worse' : 'much worse';
+    };
+    const others = info.slice(1).map((x) => ({ ...x, why: why(x), grade: grade(x) }));
+    return { best, reasons: reasons.slice(0, 3), others, ranked };
+  }
+
   function coach() {
     if (!s || s.over) return;
-    const b = AI.bestMove(s.grid);
-    if (!b) return;
-    const before = s.grid, r = b.result;
-    const maxB = Math.max(...before), maxA = Math.max(...r.g), big = r.merged.length ? Math.max(...r.merged) : 0;
-    const corners = [0, 3, 12, 15];
-    const why = [];
-    if (big >= 8) why.push(`merges into a ${big}`);
-    if (corners.some((i) => r.g[i] === maxA) && corners.some((i) => before[i] === maxB) && maxA >= 32) why.push('keeps your biggest tile in its corner');
-    if (!why.length) why.push('keeps the board the most open');
-    const sym = { up: '↑', right: '→', down: '↓', left: '←' }[b.dir];
-    const off = { up: ['0', '-12%'], right: ['12%', '0'], down: ['0', '12%'], left: ['-12%', '0'] }[b.dir];
-    arrow.textContent = sym;
+    stopAuto();
+    const a = analyse();
+    if (!a) return;
+    const d = a.best.dir;
+    showArrow(d);
+    const verb = touch ? `Swipe <b>${d}</b>` : `Press <b>${SYM[d]}</b> (${d})`;
+    const only = a.others.length === 0;
+    const next = a.others[0];
+    coachEl.classList.remove('warn');
+    // inline: the move plus its two strongest reasons; the full breakdown is one tap away
+    const short = a.reasons.slice(0, 2).map((x) => x.replace(/\.$/, '')).map((x, i) => i ? x[0].toLowerCase() + x.slice(1) : x).join('. Also ');
+    coachEl.innerHTML = `<div class="cw">
+      <div class="txt">${verb}${only ? ' (the only move that does anything)' : ''}: ${short[0].toLowerCase() + short.slice(1)}.</div>
+      <div class="btns"><button class="play1" id="g-play1">Play it</button><button id="g-cmp">Why?</button></div>
+    </div>`;
+    $('#g-play1').onclick = () => move(d);
+    const cmp = $('#g-cmp'); if (cmp) cmp.onclick = () => compareSheet(a);
+  }
+  function compareSheet(a) {
+    const row = (x, tag, cls, text) => `<div class="cmp-row"><div class="ar">${SYM[x.dir]}</div><div><div class="tag ${cls}">${CAP(x.dir)} · ${tag}</div><div>${text}</div></div></div>`;
+    const html = `<p>The coach plays out the next few moves for every direction, including where new tiles might pop up, and picks the one that leads to the best boards on average.</p>`
+      + row(a.best, 'best', 'best', '<ul style="margin:2px 0 0;padding-left:18px">' + a.reasons.map((x) => `<li>${x}</li>`).join('') + '</ul>')
+      + a.others.map((x) => row(x, x.grade, x.grade === 'much worse' ? 'bad' : '', CAP(x.why) + '.')).join('')
+      + `<p style="margin-top:10px;color:var(--muted)">Arrows not listed don't move anything right now.</p>`;
+    Sheet.open('Why this move?', html, [{ label: 'Got it', style: 'primary' }]);
+  }
+  function showArrow(d) {
+    const off = { up: ['0', '-12%'], right: ['12%', '0'], down: ['0', '12%'], left: ['-12%', '0'] }[d];
+    arrow.textContent = SYM[d];
     arrow.style.setProperty('--ax', off[0]); arrow.style.setProperty('--ay', off[1]);
     arrow.classList.remove('hidden');
-    const verb = touch ? `Swipe <b>${b.dir}</b>` : `Press <b>${sym}</b> (${b.dir})`;
-    say(`${verb}. It ${why.join(' and ')}.`);
   }
+
+  // ---- auto-play: the coach plays its own moves until you stop it ----
+  const AUTO_MS = 380;
+  let autoTimer = null;
+  const autoBtn = $('#g-auto');
+  function setAutoUI(on) { autoBtn.textContent = on ? 'Stop' : 'Auto'; autoBtn.classList.toggle('on', on); }
+  function stopAuto(msg) {
+    if (!autoTimer) return;
+    clearTimeout(autoTimer); autoTimer = null; setAutoUI(false);
+    arrow.classList.add('hidden');
+    if (msg) say(msg);
+  }
+  function autoStep() {
+    autoTimer = null;
+    if (!s || s.over || screen !== 'g2048') { setAutoUI(false); arrow.classList.add('hidden'); return; }
+    const b = AI.bestMove(s.grid);
+    if (!b) { setAutoUI(false); return; }
+    const won = s.won;
+    move(b.dir, true);
+    showArrow(b.dir);
+    say(`<b>Auto-playing.</b> Tap Stop to take over.`);
+    if (s.over) { setAutoUI(false); arrow.classList.add('hidden'); return; }
+    if (!won && s.won) { setAutoUI(false); arrow.classList.add('hidden'); return; }   // pause at 2048 to celebrate
+    autoTimer = setTimeout(autoStep, AUTO_MS);
+  }
+  function toggleAuto() {
+    if (autoTimer) { stopAuto('Auto stopped. Your move.'); return; }
+    if (!s || s.over) return;
+    setAutoUI(true);
+    autoTimer = setTimeout(autoStep, 50);
+  }
+  document.addEventListener('breather:show', () => stopAuto('Auto stopped for the break.'));
+
   function render(fx = {}) {
     if (!s) return;
     s.grid.forEach((v, i) => {
@@ -5173,6 +5326,7 @@ const G2048 = (() => {
     if (dir) { e.preventDefault(); move(dir); }
     if (e.key === 'z' || e.key === 'u') undo();
     if (e.key === 'c') coach();
+    if (e.key === 'p') toggleAuto();
   });
   const touch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
   $('#g-how-line').textContent = touch
@@ -5198,7 +5352,8 @@ const G2048 = (() => {
       <h4>Game over</h4>
       <p>The game ends when the board is full and nothing can merge. <b>Undo</b> takes back your last moves (up to 25).</p>
       <h4>Coach</h4>
-      <p>Tap <b>Coach</b> and an arrow shows the move it would make, with a short reason. It looks a few moves ahead to pick the strongest option.</p>
+      <p>Tap <b>Coach</b> and an arrow shows the move it would make, with its main reasons. <b>Why?</b> lays out every direction and what's wrong with the others. <b>Play it</b> makes that one move for you.</p>
+      <p>Tap <b>Auto</b> and the coach plays on its own, move after move, so you can watch how it builds. Tap <b>Stop</b> (or make any move) to take over. It also stops at a break, at 2048, and when the game ends.</p>
       <h4>Getting unstuck</h4>
       <p>When you undo, the game tells you whether you're on <b>safe ground</b> yet: a spot where careful play has a good chance of lasting several more moves. If the game ends, it tells you how many moves to undo to get there.</p>
       <h4>Tips</h4>
@@ -5213,6 +5368,7 @@ const G2048 = (() => {
   $('#g-how').onclick = howToPlay;
   $('#g-undo').onclick = () => undo(1);
   $('#g-coach-btn').onclick = coach;
+  autoBtn.onclick = toggleAuto;
   $('#g-new').onclick = () => {
     const inProgress = s && !s.over && s.score > 0;
     Sheet.open(inProgress ? 'Start a new game?' : 'New game',
