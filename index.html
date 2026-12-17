@@ -4302,7 +4302,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-17.1';
+const APP_VERSION = '2026-12-17.2';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5852,15 +5852,24 @@ const Connections = (() => {
       s.mistakes++;
       const grid = $('#cn-grid'); grid.classList.remove('shake'); void grid.offsetWidth; grid.classList.add('shake');
       toast(top === 3 ? 'One away…' : 'Not quite');
-      if (s.mistakes >= 4) finish(false);
+      if (s.mistakes === 4 && !s.extra) outOfMistakes();
     }
     save(); render();
   }
+  // out of mistakes: keep going with no limit, or see the answers
+  function outOfMistakes() {
+    s.extra = true;
+    setTimeout(() => Sheet.open('Out of mistakes',
+      'Want to keep working on it, or see the completed puzzle? If you keep going, there is no limit, but it won\'t count as a win.',
+      [{ label: 'Keep trying', style: 'primary' }, { label: 'Show the answers', style: 'plain', run: () => { finish(false); save(); render(); } }]), 500);
+  }
   function finish(won) {
+    if (won && s.extra) won = false;   // finished after running out: solved, but not a win
     s.done = true; s.won = won; meta.played++; if (won) meta.won++;
-    if (!won) { for (let g = 0; g < 4; g++) if (!s.solved.includes(g)) s.solved.push(g); s.tiles = []; s.sel = []; }
-    setTimeout(() => Sheet.open(won ? (s.mistakes === 0 ? 'Perfect!' : 'Solved!') : 'Next time!',
-      `${won ? `You found all four groups${s.mistakes ? ` with ${s.mistakes} ${s.mistakes === 1 ? 'mistake' : 'mistakes'}` : ' without a mistake'}.` : 'Out of mistakes. The answers are shown.'} You've solved ${meta.won} of ${meta.played} puzzles.`,
+    if (!won && s.solved.length < 4) { s.revealed = true; for (let g = 0; g < 4; g++) if (!s.solved.includes(g)) s.solved.push(g); s.tiles = []; s.sel = []; }
+    const finishedLate = !won && s.extra && s.tiles.length === 0 && s.solved.length === 4 && !s.revealed;
+    setTimeout(() => Sheet.open(won ? (s.mistakes === 0 ? 'Perfect!' : 'Solved!') : finishedLate ? 'Got there!' : 'Next time!',
+      `${won ? `You found all four groups${s.mistakes ? ` with ${s.mistakes} ${s.mistakes === 1 ? 'mistake' : 'mistakes'}` : ' without a mistake'}.` : finishedLate ? `You found all four groups, with ${s.mistakes} mistakes (extra tries don't count as a win).` : 'Here are the answers.'} You've solved ${meta.won} of ${meta.played} puzzles.`,
       [{ label: 'Next puzzle', style: 'primary', run: next }, { label: 'Close', style: 'plain' }]), 700);
   }
   function render() {
@@ -5873,7 +5882,10 @@ const Connections = (() => {
       b.className = 'cn-tile' + (s.sel.includes(w) ? ' sel' : ''); b.textContent = w;
       b.onclick = () => toggle(w); grid.appendChild(b);
     });
-    $('#cn-mist').innerHTML = s.done ? '' : 'Mistakes left: ' + '<i></i>'.repeat(4 - s.mistakes);
+    $('#cn-mist').innerHTML = s.done ? '' : s.extra
+      ? `Extra tries: ${s.mistakes - 4} <button class="link" id="cn-reveal">Show the answers</button>`
+      : 'Mistakes left: ' + '<i></i>'.repeat(4 - s.mistakes);
+    if ($('#cn-reveal')) $('#cn-reveal').onclick = () => { finish(false); save(); render(); };
     $('#cn-submit').disabled = s.sel.length !== 4;
     $('#cn-clear').disabled = !s.sel.length;
     $('#cn-actions').classList.toggle('hidden', s.done);
@@ -5889,6 +5901,7 @@ const Connections = (() => {
       <ul><li>Tap four words and hit <b>Submit</b>.</li>
       <li>Get a group right and it locks in at the top.</li>
       <li>You can make 4 mistakes. "One away" means three of your four belong together.</li>
+      <li>Out of mistakes? Choose <b>Keep trying</b> (no limit, but it won't count as a win) or <b>Show the answers</b>.</li>
       <li>Watch for red herrings: some words seem to fit more than one group.</li></ul>
       <h4>Colors</h4>
       <p><b style="background:#f9df6d;padding:0 4px;color:#1f1f1f">Yellow</b> is the most straightforward, then <b style="background:#a0c35a;padding:0 4px;color:#1f1f1f">green</b>, <b style="background:#b0c4ef;padding:0 4px;color:#1f1f1f">blue</b>, and <b style="background:#ba81c5;padding:0 4px;color:#1f1f1f">purple</b>, which is usually wordplay.</p>`,
