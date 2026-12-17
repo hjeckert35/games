@@ -4302,7 +4302,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-16.1';
+const APP_VERSION = '2026-12-17.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -4566,6 +4566,8 @@ const Sudoku = (() => {
         for (const p of PEERS[i]) s.notes[p] &= ~(1 << d);   // auto-clear pencil marks
       }
       if (s.vals.every((v, k) => v === s.sol[k])) { s.won = true; s.lock = 0; }
+      // all nine of the locked number are placed: release the lock
+      else if (s.lock && s.vals.filter((v) => v === s.lock).length >= 9) s.lock = 0;
     }
     save(); render();
     if (s.won) celebrate();
