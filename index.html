@@ -236,9 +236,10 @@
   .key:active { filter: brightness(.92); }
   .key[data-state="correct"] { background: var(--w-green); color: #fff; }
   .key[data-state="present"] { background: var(--w-yellow); color: #fff; }
-  .key[data-state="absent"] { background: var(--w-gray); color: #fff; }
-  :root { --key-bg: #e3ddd2; --w-green: #6aaa64; --w-yellow: #c9b458; --w-gray: #8a857c; --w-border: #d3cdc2; }
-  @media (prefers-color-scheme: dark) { :root { --key-bg: #3a3c37; --w-green: #538d4e; --w-yellow: #b59f3b; --w-gray: #4d4f4a; --w-border: #4d4f4a; } }
+  /* used-up letters fade almost away, so they can't be confused with letters still in play */
+  .key[data-state="absent"] { background: transparent; color: var(--key-gone); box-shadow: inset 0 0 0 1px var(--key-gone-line); font-weight: 500; }
+  :root { --key-bg: #d9d1c3; --key-gone: rgba(60,55,48,.28); --key-gone-line: rgba(60,55,48,.12); --w-green: #6aaa64; --w-yellow: #c9b458; --w-gray: #8a857c; --w-border: #d3cdc2; }
+  @media (prefers-color-scheme: dark) { :root { --key-bg: #64675f; --key-gone: rgba(255,255,255,.22); --key-gone-line: rgba(255,255,255,.10); --w-green: #538d4e; --w-yellow: #b59f3b; --w-gray: #4d4f4a; --w-border: #4d4f4a; } }
   .toast { position: fixed; top: calc(env(safe-area-inset-top) + 70px); left: 50%; transform: translateX(-50%); z-index: 40;
     background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 600; font-size: 15px;
     opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; }
@@ -4304,7 +4305,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-21.2';
+const APP_VERSION = '2026-12-21.3';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
