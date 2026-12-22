@@ -182,6 +182,8 @@
   .g-over p { margin: 0; font-size: 15px; color: var(--ink); max-width: 280px; line-height: 1.4; }
   .g-head .pill + .pill { margin-left: 2px; }
   .g-hint { text-align: center; color: var(--muted); font-size: 14px; margin-top: 14px; line-height: 1.6; }
+  .g-record { font-size: 13px; color: var(--muted); }
+  .g-head .score.off { opacity: .55; }
   .g-hint .link { color: var(--accent); font-weight: 600; font-size: 14px; padding: 4px; }
   .sheet .rich { text-align: left; color: var(--ink); font-size: 15px; line-height: 1.45; margin: 4px 4px 12px; max-height: 60vh; overflow-y: auto; }
   .sheet .rich h4 { margin: 14px 0 4px; font-size: 15px; color: var(--accent); }
@@ -545,7 +547,7 @@
     </div>
     <div class="g-coach" id="g-coach"></div>
     <div class="g-board" id="g-board"></div>
-    <div class="g-hint"><span id="g-how-line"></span></div>
+    <div class="g-hint"><span id="g-how-line"></span><br><span id="g-record" class="g-record"></span></div>
   </div>
 </section>
 
@@ -4302,7 +4304,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-21.1';
+const APP_VERSION = '2026-12-21.2';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5075,9 +5077,22 @@ const G2048 = (() => {
     if (typeof stopAuto === 'function') stopAuto();
     if (hard === undefined) hard = !!(s && s.hard);
     const best = s ? s.best : 0, bestHard = s ? (s.bestHard || 0) : 0;
-    s = { grid: new Array(16).fill(0), score: 0, best, bestHard, hard, undo: [], won: false, over: false };
+    s = { grid: new Array(16).fill(0), score: 0, best, bestHard, hard, undo: [], won: false, over: false, undos: 0, assisted: '' };
     const a = addTile(), b = addTile();
     save(); render({ added: [a, b] });
+  }
+  // ---- record rules: Auto / Play it, or more than a few undos, and the game stops counting toward Best ----
+  const FREE_UNDOS = 3;
+  function disqualify(why) {
+    if (s.assisted) return;
+    s.assisted = why;
+    toast(why === 'undo' ? `More than ${FREE_UNDOS} undos: this game no longer counts toward your best.` : 'Coach played for you: this game no longer counts toward your best.', 2600);
+  }
+  function recordLine() {
+    const el = $('#g-record'); if (!el) return;
+    el.textContent = s && s.assisted
+      ? `Not counting toward your best (${s.assisted === 'undo' ? `more than ${FREE_UNDOS} undos` : 'coach played for you'}). Start a new game to go for a record.`
+      : s && !s.hard && s.undos ? `Undos used: ${s.undos} of ${FREE_UNDOS} before this game stops counting.` : '';
   }
   function canMove() {
     for (let i = 0; i < 16; i++) {
@@ -5095,7 +5110,7 @@ const G2048 = (() => {
   }
   function move(dir, fromAuto) {
     if (!s || s.over) return;
-    if (!fromAuto) stopAuto();
+    if (!fromAuto) stopAuto(); else disqualify('auto');
     const grid = s.grid.slice(); let gained = 0, moved = false; const merged = [];
     for (let k = 0; k < 4; k++) {
       const idx = lineIdx(dir, k);
@@ -5112,7 +5127,7 @@ const G2048 = (() => {
     clearCoach();
     if (!s.hard) { s.undo.push({ grid: s.grid.slice(), score: s.score }); if (s.undo.length > 25) s.undo.shift(); }
     s.grid = grid; s.score += gained;
-    if (s.hard) s.bestHard = Math.max(s.bestHard || 0, s.score); else s.best = Math.max(s.best, s.score);
+    if (!s.assisted) { if (s.hard) s.bestHard = Math.max(s.bestHard || 0, s.score); else s.best = Math.max(s.best, s.score); }
     const added = addTile();
     let justWon = false;
     if (!s.won && s.grid.includes(2048)) { s.won = true; justWon = true; }
@@ -5125,6 +5140,8 @@ const G2048 = (() => {
     let u;
     for (let k = 0; k < n && s.undo.length; k++) u = s.undo.pop();
     s.grid = u.grid; s.score = u.score; s.over = false;
+    s.undos = (s.undos || 0) + 1;
+    if (s.undos > FREE_UNDOS) disqualify('undo');
     arrow.classList.add('hidden');
     save(); render({});
     undoStatus();
@@ -5219,7 +5236,7 @@ const G2048 = (() => {
       <div class="txt">${verb}${only ? ' (the only move that does anything)' : ''}: ${short[0].toLowerCase() + short.slice(1)}.</div>
       <div class="btns"><button class="play1" id="g-play1">Play it</button><button id="g-cmp">Why?</button></div>
     </div>`;
-    $('#g-play1').onclick = () => move(d);
+    $('#g-play1').onclick = () => move(d, true);
     const cmp = $('#g-cmp'); if (cmp) cmp.onclick = () => compareSheet(a);
   }
   function compareSheet(a) {
@@ -5282,6 +5299,8 @@ const G2048 = (() => {
     });
     $('#g-score').textContent = s.score;
     $('#g-best').textContent = s.hard ? (s.bestHard || 0) : s.best;
+    $('#g-best').parentElement.classList.toggle('off', !!s.assisted);
+    recordLine();
     $('#g-undo').disabled = !s.undo.length;
     $('#g-undo').classList.toggle('hidden', !!s.hard);
     $('#g-title').textContent = s.hard ? '2048 · Hard' : '2048';
@@ -5353,6 +5372,7 @@ const G2048 = (() => {
       <p>Each merge adds the new tile's number to your score. Your best score is kept.</p>
       <h4>Game over</h4>
       <p>The game ends when the board is full and nothing can merge. <b>Undo</b> takes back your last moves (up to 25).</p>
+      <p><b>Keeping it fair:</b> a game stops counting toward your <b>Best</b> once the coach plays for you (<b>Auto</b> or <b>Play it</b>), or after more than ${FREE_UNDOS} undos. Asking the Coach for a tip is fine.</p>
       <h4>Coach</h4>
       <p>Tap <b>Coach</b> and an arrow shows the move it would make, with its main reasons. <b>Why?</b> lays out every direction and what's wrong with the others. <b>Play it</b> makes that one move for you.</p>
       <p>Tap <b>Auto</b> and the coach plays on its own, move after move, so you can watch how it builds. Tap <b>Stop</b> (or make any move) to take over. It also stops at a break, at 2048, and when the game ends.</p>
