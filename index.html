@@ -4305,7 +4305,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-21.3';
+const APP_VERSION = '2026-12-22.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -4639,15 +4639,22 @@ const Sudoku = (() => {
         { text: 'Recheck the notes in this cell.', area: b.cells, cells: [i] }] };
     }
     // 3. work out the next step from the numbers on the board
+    // start from what you've already worked out: your pencil marks (checked above to still hold the answer)
     const v = s.vals.slice(), c = new Array(81).fill(0);
-    for (let i = 0; i < 81; i++) if (!v[i]) { let m = 0x3FE; for (const p of PEERS[i]) if (v[p]) m &= ~(1 << v[p]); c[i] = m; }
-    let first = null;
-    for (let guard = 0; guard < 300; guard++) {
+    for (let i = 0; i < 81; i++) if (!v[i]) {
+      let m = 0x3FE; for (const p of PEERS[i]) if (v[p]) m &= ~(1 << v[p]);
+      if (s.notes[i] && (s.notes[i] & m)) m &= s.notes[i];
+      c[i] = m;
+    }
+    const one0 = findSingle(v, c);
+    if (one0) return singleHint(one0, null);
+    // one deduction that directly unlocks a placement: show both halves
+    const first = findElimination(v, c);
+    if (first) {
       const one = findSingle(v, c);
       if (one) return singleHint(one, first);
-      const e = findElimination(v, c);
-      if (!e) break;
-      if (!first) first = e;
+      // more than one deduction is needed: show just this one, honestly
+      return { key: first.key, steps: first.steps.concat([{ text: `${first.steps[0].digit ? `So rule out the ${first.steps[0].digit} in those other cells (cross it off your notes).` : 'So cross those numbers off your notes wherever they no longer fit.'} That's all this step gives you: tap <b>Hint</b> again for the next one.`, area: first.steps[first.steps.length - 1].area, cells: first.steps[first.steps.length - 1].cells, digit: first.steps[0].digit }]) };
     }
     let bi = -1;
     for (let i = 0; i < 81; i++) if (!v[i] && pc(c[i]) === 2) { bi = i; break; }
