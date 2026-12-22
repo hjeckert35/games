@@ -533,7 +533,7 @@
     <div class="topbar">
       <button class="back" data-go="menu">‹ Games</button>
       <span class="title" id="g-title">2048</span>
-      <button class="act" id="g-new">New</button>
+      <span><button class="act" id="g-how">Help</button><button class="act" id="g-new" style="margin-left:10px">New</button></span>
     </div>
     <div class="g-head">
       <div class="score"><small>Score</small><b id="g-score">0</b></div>
@@ -545,7 +545,7 @@
     </div>
     <div class="g-coach" id="g-coach"></div>
     <div class="g-board" id="g-board"></div>
-    <div class="g-hint"><span id="g-how-line"></span><br><button class="link" id="g-how">How to play</button></div>
+    <div class="g-hint"><span id="g-how-line"></span></div>
   </div>
 </section>
 
@@ -4302,7 +4302,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-17.2';
+const APP_VERSION = '2026-12-21.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5312,7 +5312,7 @@ const G2048 = (() => {
   let sx = 0, sy = 0, tracking = false;
   const scr = $('#g2048');
   scr.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || e.target.closest('button')) { tracking = false; return; }
+    if (e.touches.length !== 1 || e.target.closest('#sheet')) { tracking = false; return; }
     tracking = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
   }, { passive: true });
   scr.addEventListener('touchmove', (e) => { if (tracking) e.preventDefault(); }, { passive: false });
