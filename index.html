@@ -132,7 +132,7 @@
   .pill { background: var(--card); color: var(--accent); border-radius: 10px; padding: 10px 14px; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
   .pill:disabled { opacity: .35; }
   .pill:focus, .tool:focus, .num:focus, .btn:focus { outline: none; }
-  .g-board { --size: min(calc(100vw - 24px), 480px, calc(100dvh - 268px));
+  .g-board { --size: min(calc(100vw - 24px), 480px, calc(100dvh - 350px));
     width: var(--size); height: var(--size); margin: 0 auto; background: var(--board-bg); border-radius: 12px;
     padding: calc(var(--size) * .025); display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr);
     gap: calc(var(--size) * .025); position: relative; touch-action: none; }
@@ -183,6 +183,20 @@
   .g-head .pill + .pill { margin-left: 2px; }
   .g-hint { text-align: center; color: var(--muted); font-size: 14px; margin-top: 14px; line-height: 1.6; }
   .g-record { font-size: 13px; color: var(--muted); }
+  .g-tools { width: 100%; max-width: 420px; margin: 6px auto 0; display: grid; gap: 8px; font-size: 14px; }
+  .g-tools-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  .g-chip { background: var(--card); color: var(--ink); border-radius: 999px; padding: 7px 12px; font-size: 14px; }
+  .g-chip.on { background: var(--accent); color: var(--accent-ink); }
+  .g-speed { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
+  .g-speed input { flex: 1; max-width: 170px; accent-color: var(--accent); }
+  .g-speed span { min-width: 92px; color: var(--ink); font-weight: 600; }
+  .mm-board { display: grid; grid-template-columns: repeat(4, 38px); gap: 4px; margin: 8px auto; width: max-content; padding: 6px; border-radius: 8px; background: var(--card); }
+  .mm-board i { width: 38px; height: 38px; border-radius: 5px; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; background: rgba(127,127,127,.15); }
+  .mm-board i.hi { outline: 2px solid var(--err); }
+  .mm-pair { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
+  .mm-pair figure { margin: 0; text-align: center; font-size: 13px; }
+  .mm-bar { height: 8px; border-radius: 4px; background: var(--accent); }
+  .mm-row { margin: 10px 0; }
   .g-head .score.off { opacity: .55; }
   .g-hint .link { color: var(--accent); font-weight: 600; font-size: 14px; padding: 4px; }
   .sheet .rich { text-align: left; color: var(--ink); font-size: 15px; line-height: 1.45; margin: 4px 4px 12px; max-height: 60vh; overflow-y: auto; }
@@ -549,6 +563,16 @@
     <div class="g-coach" id="g-coach"></div>
     <div class="g-board" id="g-board"></div>
     <div class="g-hint"><span id="g-how-line"></span><br><span id="g-record" class="g-record"></span></div>
+    <div class="g-tools">
+      <div class="g-tools-row">
+        <button class="g-chip" id="g-mm">Mistake check: <b>Off</b></button>
+        <button class="link" id="g-mm-stats">My mistakes</button>
+      </div>
+      <label class="g-speed">Auto speed
+        <input type="range" id="g-speed" min="0" max="4" step="1" value="2">
+        <span id="g-speed-label">Normal</span>
+      </label>
+    </div>
   </div>
 </section>
 
@@ -4305,7 +4329,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-22.1';
+const APP_VERSION = '2026-12-28.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5094,12 +5118,12 @@ const G2048 = (() => {
   function disqualify(why) {
     if (s.assisted) return;
     s.assisted = why;
-    toast(why === 'undo' ? `More than ${FREE_UNDOS} undos: this game no longer counts toward your best.` : 'Coach played for you: this game no longer counts toward your best.', 2600);
+    if (why !== 'hard') toast(why === 'undo' ? `More than ${FREE_UNDOS} undos: this game no longer counts toward your best.` : 'Coach played for you: this game no longer counts toward your best.', 2600);
   }
   function recordLine() {
     const el = $('#g-record'); if (!el) return;
     el.textContent = s && s.assisted
-      ? `Not counting toward your best (${s.assisted === 'undo' ? `more than ${FREE_UNDOS} undos` : 'coach played for you'}). Start a new game to go for a record.`
+      ? `Not counting toward your best (${s.assisted === 'undo' ? `more than ${FREE_UNDOS} undos` : s.assisted === 'hard' ? 'carried on after losing in Hard mode' : 'coach played for you'}). Start a new game to go for a record.`
       : s && !s.hard && s.undos ? `Undos used: ${s.undos} of ${FREE_UNDOS} before this game stops counting.` : '';
   }
   function canMove() {
@@ -5119,6 +5143,7 @@ const G2048 = (() => {
   function move(dir, fromAuto) {
     if (!s || s.over) return;
     if (!fromAuto) stopAuto(); else disqualify('auto');
+    const review = !fromAuto && mm.on ? checkMove(dir) : null;
     const grid = s.grid.slice(); let gained = 0, moved = false; const merged = [];
     for (let k = 0; k < 4; k++) {
       const idx = lineIdx(dir, k);
@@ -5133,7 +5158,7 @@ const G2048 = (() => {
     }
     if (!moved) return;
     clearCoach();
-    if (!s.hard) { s.undo.push({ grid: s.grid.slice(), score: s.score }); if (s.undo.length > 25) s.undo.shift(); }
+    s.undo.push({ grid: s.grid.slice(), score: s.score }); if (s.undo.length > 25) s.undo.shift();   // kept in hard mode too, but not usable there
     s.grid = grid; s.score += gained;
     if (!s.assisted) { if (s.hard) s.bestHard = Math.max(s.bestHard || 0, s.score); else s.best = Math.max(s.best, s.score); }
     const added = addTile();
@@ -5141,10 +5166,11 @@ const G2048 = (() => {
     if (!s.won && s.grid.includes(2048)) { s.won = true; justWon = true; }
     s.over = !canMove();
     save(); render({ merged, added: [added], justWon });
+    if (review) showMistake(review);
   }
   function undo(n = 1) {
     stopAuto();
-    if (!s || !s.undo.length) return;
+    if (!s || s.hard || !s.undo.length) return;
     let u;
     for (let k = 0; k < n && s.undo.length; k++) u = s.undo.pop();
     s.grid = u.grid; s.score = u.score; s.over = false;
@@ -5198,8 +5224,8 @@ const G2048 = (() => {
     const maxGain = Math.max(...info.map((x) => x.gain));
     const reasons = [];
     if (best.big >= 8) reasons.push(best.merges > 1
-      ? `Makes ${best.merges} merges, the biggest a <b>${best.big}</b> (+${best.gain} points).`
-      : `Merges two ${best.big / 2}s into a <b>${best.big}</b> (+${best.gain} points).`);
+      ? `Makes ${best.merges} merges, the biggest ${String(best.big)[0] === '8' ? 'an' : 'a'} <b>${best.big}</b> (+${best.gain} points).`
+      : `Merges two ${best.big / 2}s into ${String(best.big)[0] === '8' ? 'an' : 'a'} <b>${best.big}</b> (+${best.gain} points).`);
     else if (best.merges > 1) reasons.push(`Makes ${best.merges} small merges (+${best.gain} points).`);
     if (anchor.corner !== null && anchor.mx >= 32 && best.keepsCorner)
       reasons.push(`Keeps your <b>${anchor.mx}</b> anchored in the ${CORNER_NAME[anchor.corner]} corner.`);
@@ -5262,11 +5288,93 @@ const G2048 = (() => {
     arrow.classList.remove('hidden');
   }
 
+  // ---- mistake check: flag big mistakes (not small improvements), explain them, and track the patterns ----
+  const MISTAKE_RATIO = 0.8;          // your move leads to boards at least 20% worse than the best one
+  const VAGUE_RATIO = 0.55;           // with no clear reason (corner, gap, room), it has to be much worse
+  const MM_KEY = 'ga.2048.mistakes';
+  const mm = Object.assign({ on: false, checked: 0, total: 0, cats: {} }, store.get(MM_KEY, {}));
+  const saveMM = () => store.set(MM_KEY, mm);
+  const MM_CAT = {
+    corner: { name: 'Pulled the big tile out of its corner', tip: 'Before you swipe, ask: will this move my biggest tile? If yes, look for another move first.' },
+    gap: { name: 'Opened a gap in your main row', tip: 'Keep the row with your biggest tiles full. A new 2 landing in it blocks your chain for a long time.' },
+    merge: { name: 'Missed a merge', tip: 'Scan for matching neighbours before swiping. Merges free up space and build points.' },
+    room: { name: 'Left yourself less room', tip: 'Prefer the move that leaves more empty squares. Space is what keeps a game alive.' },
+    ahead: { name: 'Set up a messier board a few moves out', tip: 'Favour moves that keep tiles ordered from big to small along one edge, even if nothing merges right now.' }
+  };
+  function catOf(x, best, anchor) {
+    if (best.keepsCorner && x.keepsCorner === false) return 'corner';
+    if (anchor.edge && best.gap === 0 && x.gap > 0) return 'gap';
+    if (best.gain > 0 && x.gain < best.gain) return 'merge';
+    if (x.empties < best.empties) return 'room';
+    return 'ahead';
+  }
+  function checkMove(dir) {
+    const a = analyse();
+    if (!a || !a.others.length || a.best.dir === dir) { mm.checked++; saveMM(); return null; }
+    const x = a.others.find((o) => o.dir === dir);
+    mm.checked++;
+    if (!x || a.best.value <= 0 || x.value / a.best.value >= MISTAKE_RATIO) { saveMM(); return null; }
+    const cat = catOf(x, a.best, anchorOf(s.grid));
+    // a vague "worse later" only counts when it's a lot worse
+    if (cat === 'ahead' && x.value / a.best.value >= VAGUE_RATIO) { saveMM(); return null; }
+    if (cat === 'merge' && x.value / a.best.value >= 0.7) { saveMM(); return null; }
+    mm.total++; mm.cats[cat] = (mm.cats[cat] || 0) + 1; saveMM();
+    return { a, x, cat, before: s.grid.slice(), score: s.score, undoLen: s.undo.length };
+  }
+  const miniBoard = (g, hi = []) => `<div class="mm-board">${g.map((v, i) => `<i class="${hi.includes(i) ? 'hi' : ''}">${v || ''}</i>`).join('')}</div>`;
+  function showMistake(r) {
+    const { a, x, cat } = r, best = a.best, n = mm.cats[cat];
+    const anchor = anchorOf(r.before);
+    const hi = cat === 'corner' && anchor.corner !== null ? [anchor.corner] : cat === 'gap' && anchor.edge ? edgeCells(anchor.edge) : [];
+    const html = `
+      <p>You swiped <b>${CAP(x.dir)} ${SYM[x.dir]}</b>. Here's the board before that move:</p>
+      ${miniBoard(r.before, hi)}
+      <h4>What went wrong</h4>
+      <p>${CAP(x.why)}.${cat === 'ahead' ? '' : ` Looking a few moves ahead, ${CAP(x.dir)} leads to clearly weaker boards than ${CAP(best.dir)}.`}</p>
+      <h4>Better: ${CAP(best.dir)} ${SYM[best.dir]}</h4>
+      <ul>${a.reasons.map((t) => `<li>${t}</li>`).join('')}</ul>
+      <h4>Pattern: ${MM_CAT[cat].name}</h4>
+      <p>${n === 1 ? 'First time this one has come up.' : `That's <b>${n}</b> times so far.`} ${MM_CAT[cat].tip}</p>`;
+    const canTake = !s.hard && s.undo.length > 0;
+    Sheet.open('Big mistake', html, [
+      ...(canTake ? [{ label: 'Take it back' + (s.assisted ? '' : ' (uses an undo)'), style: 'primary', run: () => { undo(1); showArrow(best.dir); say(`Try <b>${CAP(best.dir)} ${SYM[best.dir]}</b> instead.`); } }] : []),
+      { label: 'Keep going', style: canTake ? 'soft' : 'primary' }]);
+  }
+  function showMMButton() { const b = $('#g-mm'); b.innerHTML = `Mistake check: <b>${mm.on ? 'On' : 'Off'}</b>`; b.classList.toggle('on', mm.on); }
+  $('#g-mm').onclick = () => {
+    mm.on = !mm.on; saveMM(); showMMButton();
+    toast(mm.on ? 'Mistake check on: big mistakes get flagged and explained.' : 'Mistake check off.', 2200);
+  };
+  $('#g-mm-stats').onclick = () => {
+    const rows = Object.entries(mm.cats).sort((p, q) => q[1] - p[1]);
+    const top = rows.length ? rows[0][1] : 1;
+    const rate = mm.checked ? Math.round((mm.total / mm.checked) * 1000) / 10 : 0;
+    const html = mm.total
+      ? `<p><b>${mm.total}</b> big ${mm.total === 1 ? 'mistake' : 'mistakes'} in <b>${mm.checked}</b> moves checked (${rate}% of moves).</p>`
+        + rows.map(([k, v]) => `<div class="mm-row"><b>${MM_CAT[k].name}</b>: ${v}<div class="mm-bar" style="width:${Math.max(6, (v / top) * 100)}%"></div><small style="color:var(--muted)">${MM_CAT[k].tip}</small></div>`).join('')
+        + `<p style="color:var(--muted)">Focus on the top one for your next few games.</p>`
+      : mm.checked ? `<p>No big mistakes in <b>${mm.checked}</b> moves checked. Nice.</p>` : `<p>Nothing tracked yet. Turn on <b>Mistake check</b> and play a game.</p>`;
+    Sheet.open('My mistakes', html, [
+      { label: 'Done', style: 'primary' },
+      ...(mm.checked ? [{ label: 'Clear mistake history', style: 'plain', run: () => { mm.checked = 0; mm.total = 0; mm.cats = {}; saveMM(); toast('Mistake history cleared.'); } }] : [])]);
+  };
+
   // ---- auto-play: the coach plays its own moves until you stop it ----
-  const AUTO_MS = 380;
+  const SPEEDS = [{ label: 'One at a time', ms: 0 }, { label: 'Slow', ms: 900 }, { label: 'Normal', ms: 380 }, { label: 'Fast', ms: 140 }, { label: 'Fastest', ms: 30 }];
+  let speed = store.get('ga.2048.speed', 2);
+  const speedEl = $('#g-speed');
+  function showSpeed() {
+    speedEl.value = speed; $('#g-speed-label').textContent = SPEEDS[speed].label;
+    if (!autoTimer) autoBtn.textContent = SPEEDS[speed].ms ? 'Auto' : 'Step';
+  }
+  speedEl.addEventListener('input', () => {
+    speed = +speedEl.value; store.set('ga.2048.speed', speed);
+    if (!SPEEDS[speed].ms && autoTimer) stopAuto('Step mode: tap <b>Step</b> to see one coach move at a time.');
+    showSpeed();
+  });
   let autoTimer = null;
   const autoBtn = $('#g-auto');
-  function setAutoUI(on) { autoBtn.textContent = on ? 'Stop' : 'Auto'; autoBtn.classList.toggle('on', on); }
+  function setAutoUI(on) { autoBtn.textContent = on ? 'Stop' : (SPEEDS[speed].ms ? 'Auto' : 'Step'); autoBtn.classList.toggle('on', on); }
   function stopAuto(msg) {
     if (!autoTimer) return;
     clearTimeout(autoTimer); autoTimer = null; setAutoUI(false);
@@ -5284,11 +5392,18 @@ const G2048 = (() => {
     say(`<b>Auto-playing.</b> Tap Stop to take over.`);
     if (s.over) { setAutoUI(false); arrow.classList.add('hidden'); return; }
     if (!won && s.won) { setAutoUI(false); arrow.classList.add('hidden'); return; }   // pause at 2048 to celebrate
-    autoTimer = setTimeout(autoStep, AUTO_MS);
+    autoTimer = setTimeout(autoStep, SPEEDS[speed].ms || 380);
   }
   function toggleAuto() {
     if (autoTimer) { stopAuto('Auto stopped. Your move.'); return; }
     if (!s || s.over) return;
+    if (!SPEEDS[speed].ms) {           // one move at a time: play it and explain it
+      const a = analyse(); if (!a) return;
+      const d = a.best.dir;
+      move(d, true); showArrow(d);
+      say(`<b>Coach played ${CAP(d)} ${SYM[d]}.</b> ${a.reasons[0]} Tap <b>Step</b> for the next one.`);
+      return;
+    }
     setAutoUI(true);
     autoTimer = setTimeout(autoStep, 50);
   }
@@ -5314,7 +5429,7 @@ const G2048 = (() => {
     $('#g-title').textContent = s.hard ? '2048 · Hard' : '2048';
     if (s.over) {
       clearCoach();
-      const k = s.undo.length ? undosToSafety(false) : -1;
+      const k = !s.hard && s.undo.length ? undosToSafety(false) : -1;
       const note = s.hard ? `Hard mode, no undo. Final score: <b>${s.score}</b>.` : !s.undo.length ? ''
         : k > 0 ? `Undo <b>${k}</b> ${k === 1 ? 'move' : 'moves'} to get back to safe ground.`
         : 'Nothing in your last few moves was much safer, so undoing may not save this one.';
@@ -5322,8 +5437,15 @@ const G2048 = (() => {
       const row = overlay.querySelector('.row');
       const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = label; b.onclick = fn; row.appendChild(b); };
       if (k > 1) mk(`Undo ${k} moves`, 'primary', () => undo(k));
-      if (s.undo.length) mk(k === 1 ? 'Undo 1 move' : 'Undo 1', k === 1 ? 'primary' : 'soft', () => undo(1));
-      if (s.hard) { mk('New hard game', 'primary', () => fresh(true)); mk('Normal game', 'soft', () => fresh(false)); }
+      if (!s.hard && s.undo.length) mk(k === 1 ? 'Undo 1 move' : 'Undo 1', k === 1 ? 'primary' : 'soft', () => undo(1));
+      if (s.hard) {
+        mk('New hard game', 'primary', () => fresh(true));
+        if (s.undo.length) mk('Keep playing in Normal', 'soft', () => {
+          s.hard = false; disqualify('hard'); save(); render({});
+          say(`<b>Normal mode now.</b> Undo is back. This game won't count toward your best.`);
+        });
+        mk('New normal game', 'soft', () => fresh(false));
+      }
       else mk('New game', s.undo.length ? 'soft' : 'primary', () => { clearCoach(); fresh(); });
       overlay.classList.remove('hidden');
     } else if (fx.justWon) {
@@ -5339,7 +5461,7 @@ const G2048 = (() => {
   let sx = 0, sy = 0, tracking = false;
   const scr = $('#g2048');
   scr.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || e.target.closest('#sheet')) { tracking = false; return; }
+    if (e.touches.length !== 1 || e.target.closest('#sheet, input')) { tracking = false; return; }
     tracking = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
   }, { passive: true });
   scr.addEventListener('touchmove', (e) => { if (tracking) e.preventDefault(); }, { passive: false });
@@ -5384,6 +5506,12 @@ const G2048 = (() => {
       <h4>Coach</h4>
       <p>Tap <b>Coach</b> and an arrow shows the move it would make, with its main reasons. <b>Why?</b> lays out every direction and what's wrong with the others. <b>Play it</b> makes that one move for you.</p>
       <p>Tap <b>Auto</b> and the coach plays on its own, move after move, so you can watch how it builds. Tap <b>Stop</b> (or make any move) to take over. It also stops at a break, at 2048, and when the game ends.</p>
+      <h4>Mistake check</h4>
+      <p>Turn on <b>Mistake check</b> (under the board) and the coach watches your moves. Small missed improvements are ignored. When a move is clearly worse than the best one, it stops you, shows the board, explains what went wrong and what was better, and lets you take it back. <b>My mistakes</b> shows which kinds of mistakes you make most.</p>
+      <h4>Auto speed</h4>
+      <p>The slider sets how fast <b>Auto</b> plays. At <b>One at a time</b>, the button becomes <b>Step</b>: each tap plays one coach move and says why.</p>
+      <h4>Hard mode</h4>
+      <p>No undo. If you lose, you can <b>Keep playing in Normal</b> (undo comes back), but that game won't count toward either best score. To reset your best scores, use <b>Clear records</b> at the bottom of this sheet.</p>
       <h4>Getting unstuck</h4>
       <p>When you undo, the game tells you whether you're on <b>safe ground</b> yet: a spot where careful play has a good chance of lasting several more moves. If the game ends, it tells you how many moves to undo to get there.</p>
       <h4>Tips</h4>
@@ -5393,12 +5521,26 @@ const G2048 = (() => {
         <li>Build a chain of shrinking numbers along one edge so merges cascade into the corner.</li>
       </ul>
       <p style="margin-top:12px;color:var(--muted)">Reach 2048 and you can keep going for 4096 and beyond.</p>`,
-      [{ label: 'Got it', style: 'primary' }]);
+      [{ label: 'Got it', style: 'primary' }, { label: 'Clear records…', style: 'plain', run: () => setTimeout(clearRecords, 350) }]);
+  }
+  function clearRecords() {
+    const nb = s ? s.best : 0, hb = s ? (s.bestHard || 0) : 0;
+    const wipe = (normal, hard) => {
+      if (normal) s.best = 0;
+      if (hard) s.bestHard = 0;
+      save(); render({}); toast('Records cleared.');
+    };
+    Sheet.open('Clear records?', `Normal best: <b>${nb}</b> · Hard best: <b>${hb}</b>. This can't be undone.`, [
+      { label: 'Clear Normal best', style: 'soft', run: () => wipe(true, false) },
+      { label: 'Clear Hard best', style: 'soft', run: () => wipe(false, true) },
+      { label: 'Clear both', style: 'primary', run: () => wipe(true, true) },
+      { label: 'Cancel', style: 'plain' }]);
   }
   $('#g-how').onclick = howToPlay;
   $('#g-undo').onclick = () => undo(1);
   $('#g-coach-btn').onclick = coach;
   autoBtn.onclick = toggleAuto;
+  showMMButton(); showSpeed();
   $('#g-new').onclick = () => {
     const inProgress = s && !s.over && s.score > 0;
     Sheet.open(inProgress ? 'Start a new game?' : 'New game',
