@@ -4329,7 +4329,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-28.1';
+const APP_VERSION = '2026-12-28.2';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5289,8 +5289,8 @@ const G2048 = (() => {
   }
 
   // ---- mistake check: flag big mistakes (not small improvements), explain them, and track the patterns ----
-  const MISTAKE_RATIO = 0.8;          // your move leads to boards at least 20% worse than the best one
-  const VAGUE_RATIO = 0.55;           // with no clear reason (corner, gap, room), it has to be much worse
+  const MISTAKE_RATIO = 0.88;         // your move leads to boards at least 12% worse than the best one
+  const VAGUE_RATIO = 0.75;           // with no clear reason (corner, gap, room), it has to be a lot worse
   const MM_KEY = 'ga.2048.mistakes';
   const mm = Object.assign({ on: false, checked: 0, total: 0, cats: {} }, store.get(MM_KEY, {}));
   const saveMM = () => store.set(MM_KEY, mm);
@@ -5313,11 +5313,11 @@ const G2048 = (() => {
     if (!a || !a.others.length || a.best.dir === dir) { mm.checked++; saveMM(); return null; }
     const x = a.others.find((o) => o.dir === dir);
     mm.checked++;
-    if (!x || a.best.value <= 0 || x.value / a.best.value >= MISTAKE_RATIO) { saveMM(); return null; }
-    const cat = catOf(x, a.best, anchorOf(s.grid));
-    // a vague "worse later" only counts when it's a lot worse
-    if (cat === 'ahead' && x.value / a.best.value >= VAGUE_RATIO) { saveMM(); return null; }
-    if (cat === 'merge' && x.value / a.best.value >= 0.7) { saveMM(); return null; }
+    if (!x || a.best.value <= 0) { saveMM(); return null; }
+    const q = x.value / a.best.value, cat = catOf(x, a.best, anchorOf(s.grid));
+    // clear, nameable errors get flagged sooner than vague "worse later" ones
+    const limit = { corner: 0.96, gap: 0.94, merge: MISTAKE_RATIO, room: MISTAKE_RATIO, ahead: VAGUE_RATIO }[cat];
+    if (q >= limit) { saveMM(); return null; }
     mm.total++; mm.cats[cat] = (mm.cats[cat] || 0) + 1; saveMM();
     return { a, x, cat, before: s.grid.slice(), score: s.score, undoLen: s.undo.length };
   }
