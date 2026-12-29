@@ -190,9 +190,11 @@
   .g-speed { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
   .g-speed input { flex: 1; max-width: 170px; accent-color: var(--accent); }
   .g-speed span { min-width: 92px; color: var(--ink); font-weight: 600; }
-  .mm-board { display: grid; grid-template-columns: repeat(4, 38px); gap: 4px; margin: 8px auto; width: max-content; padding: 6px; border-radius: 8px; background: var(--card); }
-  .mm-board i { width: 38px; height: 38px; border-radius: 5px; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; background: rgba(127,127,127,.15); }
-  .mm-board i.hi { outline: 2px solid var(--err); }
+  .mm-board { display: grid; grid-template-columns: repeat(4, 34px); gap: 3px; margin: 8px auto; width: max-content; padding: 6px; border-radius: 8px; background: var(--card); }
+  .mm-board i { width: 34px; height: 34px; border-radius: 5px; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; background: rgba(127,127,127,.15); }
+  .mm-board i.hi { outline: 2px solid var(--err); outline-offset: -2px; }
+  .mm-pair figure:last-child .mm-board i.hi { outline-color: var(--accent); }
+  .mm-pair figcaption { color: var(--muted); }
   .mm-pair { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
   .mm-pair figure { margin: 0; text-align: center; font-size: 13px; }
   .mm-bar { height: 8px; border-radius: 4px; background: var(--accent); }
@@ -4329,7 +4331,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-28.2';
+const APP_VERSION = '2026-12-28.3';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5212,7 +5214,64 @@ const G2048 = (() => {
     const empties = after.filter((v) => !v).length;
     const keepsCorner = anchor.corner === null ? null : after[anchor.corner] === anchor.mx;
     const gap = anchor.edge ? edgeCells(anchor.edge).filter((i) => !after[i]).length : 0;
-    return { dir: m.dir, value: m.value, gain, big, merges: r.merged.length, empties, keepsCorner, gap, pairs: pairsReady(after) };
+    return { dir: m.dir, value: m.value, gain, big, merges: r.merged.length, empties, keepsCorner, gap, pairs: pairsReady(after), grid: after, shape: shapeOf(after) };
+  }
+  // ---- board shape: the patterns a good player looks for ----
+  const NB = (i) => [i - 4, i + 4, i % 4 ? i - 1 : -1, i % 4 < 3 ? i + 1 : -1].filter((j) => j >= 0 && j < 16);
+  const art = (v) => (String(v)[0] === '8' ? 'an ' : 'a ') + v;
+  function shapeOf(g) {
+    const mx = Math.max(...g), mi = g.indexOf(mx);
+    const second = Math.max(0, ...g.filter((v) => v < mx));
+    // a small tile sitting in a corner right next to the biggest tile: the spot the big tile needs
+    let trap = null;
+    for (const c of [0, 3, 12, 15]) if (g[c] && g[c] <= mx / 16 && NB(c).includes(mi) && mx >= 64 && !NB(c).some((j) => g[j] === g[c])) trap = { v: g[c], cells: [c, mi] };
+    // equal neighbours that can merge next turn (4 and up)
+    const pairs = [];
+    for (let i = 0; i < 16; i++) if (g[i] >= 4) for (const j of [i + 1, i + 4]) if (j < 16 && (j !== i + 1 || i % 4 < 3) && g[j] === g[i]) pairs.push({ v: g[i], cells: [i, j] });
+    // biggest two tiles side by side?
+    const together = second >= 16 && NB(mi).some((j) => g[j] === second);
+    const secondCell = g.indexOf(second);
+    // a big tile wedged between two smaller tiles in a line
+    const buried = [];
+    for (let i = 0; i < 16; i++) {
+      const v = g[i]; if (v < 32 || v === mx) continue;
+      const r = (i / 4) | 0, c = i % 4;
+      const row = c > 0 && c < 3 && g[i - 1] && g[i + 1] && g[i - 1] < v && g[i + 1] < v;
+      const col = r > 0 && r < 3 && g[i - 4] && g[i + 4] && g[i - 4] < v && g[i + 4] < v;
+      if (row || col) buried.push({ v, cells: row ? [i - 1, i, i + 1] : [i - 4, i, i + 4] });
+    }
+    const openNext = NB(mi).filter((j) => !g[j]);
+    return { mx, mi, second, secondCell, trap, pairs, together, buried, openNext };
+  }
+  // compare your board (x) with the better board (b): what each one does, in plain words, with cells to highlight
+  function contrast(x, b) {
+    const X = x.shape, B = b.shape, bad = [], good = [];
+    if (X.trap && !B.trap) {
+      bad.push({ cat: 'trap', text: `traps ${art(X.trap.v)} in the corner next to your ${X.mx}, the spot your biggest tile needs. Small tiles in that corner are very hard to get out`, cells: X.trap.cells });
+      good.push({ text: `Keeps small tiles out of the corner next to your <b>${B.mx}</b>.`, cells: [] });
+    }
+    const pv = (S) => S.pairs.map((q) => q.v);
+    const lost = B.pairs.filter((q) => !pv(X).includes(q.v));
+    if (lost.length) {
+      const q = lost.sort((m, n) => n.v - m.v)[0];
+      bad.push({ cat: 'split', text: `leaves your ${q.v}s apart, so they can't merge next turn`, cells: x.grid.map((v, i) => (v === q.v ? i : -1)).filter((i) => i >= 0) });
+      good.push({ text: `Lines up two <b>${q.v}s</b> side by side, ready to merge next turn.`, cells: q.cells });
+    }
+    if (B.together && !X.together && X.second === B.second) {
+      bad.push({ cat: 'apart', text: `separates your ${X.mx} and ${X.second}`, cells: [X.mi, X.secondCell] });
+      good.push({ text: `Keeps your <b>${B.mx}</b> and <b>${B.second}</b> next to each other.`, cells: [B.mi, B.secondCell] });
+    }
+    const bv = B.buried.map((q) => q.v), nb = X.buried.filter((q) => !bv.includes(q.v));
+    if (nb.length) {
+      bad.push({ cat: 'bury', text: `wedges your ${nb[0].v} between smaller tiles, so its line is out of order and nothing can chain into it`, cells: nb[0].cells });
+      good.push({ text: `Keeps your <b>${nb[0].v}</b> in order with its neighbours.`, cells: [] });
+    }
+    if (X.openNext.length > B.openNext.length && X.mx >= 64) {
+      bad.push({ cat: 'clutter', text: `leaves open squares right next to your ${X.mx}, where new tiles will land and clutter it`, cells: X.openNext });
+      if (!B.openNext.length) good.push({ text: `Keeps the squares around your <b>${B.mx}</b> filled, so new tiles land away from it.`, cells: [] });
+      else good.push({ text: `Leaves fewer gaps next to your <b>${B.mx}</b>, so new tiles mostly land away from it.`, cells: [] });
+    }
+    return { bad, good };
   }
   function analyse() {
     const ranked = AI.rankMoves(s.grid);
@@ -5242,6 +5301,7 @@ const G2048 = (() => {
       if (anchor.edge && best.gap === 0 && x.gap > 0) bits.push(`opens a gap in your ${EDGE_NAME[anchor.edge]} where a stray 2 can land`);
       if (x.gain < maxGain && best.gain > x.gain && best.gain > 0) bits.push(x.gain ? `scores less (+${x.gain})` : 'misses the merge');
       if (x.empties < best.empties) bits.push(`leaves less room (${x.empties} empty)`);
+      if (bits.length < 2) for (const q of contrast(x, best).bad) if (bits.length < 2) bits.push(q.text.split('. ')[0]);
       if (!bits.length) bits.push('looks fine now, but leads to messier boards a few moves out');
       return bits.slice(0, 2).join(' and ');
     };
@@ -5299,13 +5359,21 @@ const G2048 = (() => {
     gap: { name: 'Opened a gap in your main row', tip: 'Keep the row with your biggest tiles full. A new 2 landing in it blocks your chain for a long time.' },
     merge: { name: 'Missed a merge', tip: 'Scan for matching neighbours before swiping. Merges free up space and build points.' },
     room: { name: 'Left yourself less room', tip: 'Prefer the move that leaves more empty squares. Space is what keeps a game alive.' },
+    trap: { name: 'Let a small tile into your big tile\'s corner', tip: 'Watch the corner next to your biggest tile. Once a 2 or 4 lands there, it can take ages to dig out.' },
+    split: { name: 'Pulled apart tiles that could merge', tip: 'Before you swipe, look for the move that puts equal tiles side by side.' },
+    bury: { name: 'Wedged a big tile between small ones', tip: 'Keep big tiles in order along an edge. A big tile between smaller ones can\'t merge for a long time.' },
+    apart: { name: 'Split up your two biggest tiles', tip: 'Keep your biggest tiles next to each other so they can eventually combine.' },
+    clutter: { name: 'Left open squares next to your biggest tile', tip: 'Keep the squares around your biggest tile filled. Gaps there are where stray 2s land.' },
     ahead: { name: 'Set up a messier board a few moves out', tip: 'Favour moves that keep tiles ordered from big to small along one edge, even if nothing merges right now.' }
   };
   function catOf(x, best, anchor) {
     if (best.keepsCorner && x.keepsCorner === false) return 'corner';
+    const shapeBad = contrast(x, best).bad;
+    if (shapeBad.some((q) => q.cat === 'trap')) return 'trap';
     if (anchor.edge && best.gap === 0 && x.gap > 0) return 'gap';
     if (best.gain > 0 && x.gain < best.gain) return 'merge';
     if (x.empties < best.empties) return 'room';
+    if (shapeBad.length) return shapeBad[0].cat;
     return 'ahead';
   }
   function checkMove(dir) {
@@ -5316,7 +5384,7 @@ const G2048 = (() => {
     if (!x || a.best.value <= 0) { saveMM(); return null; }
     const q = x.value / a.best.value, cat = catOf(x, a.best, anchorOf(s.grid));
     // clear, nameable errors get flagged sooner than vague "worse later" ones
-    const limit = { corner: 0.96, gap: 0.94, merge: MISTAKE_RATIO, room: MISTAKE_RATIO, ahead: VAGUE_RATIO }[cat];
+    const limit = { corner: 0.96, gap: 0.94, trap: 0.9, merge: MISTAKE_RATIO, room: MISTAKE_RATIO, split: 0.85, bury: 0.85, apart: 0.85, clutter: 0.8, ahead: VAGUE_RATIO }[cat];
     if (q >= limit) { saveMM(); return null; }
     mm.total++; mm.cats[cat] = (mm.cats[cat] || 0) + 1; saveMM();
     return { a, x, cat, before: s.grid.slice(), score: s.score, undoLen: s.undo.length };
@@ -5324,15 +5392,34 @@ const G2048 = (() => {
   const miniBoard = (g, hi = []) => `<div class="mm-board">${g.map((v, i) => `<i class="${hi.includes(i) ? 'hi' : ''}">${v || ''}</i>`).join('')}</div>`;
   function showMistake(r) {
     const { a, x, cat } = r, best = a.best, n = mm.cats[cat];
+    const c = contrast(x, best);
     const anchor = anchorOf(r.before);
-    const hi = cat === 'corner' && anchor.corner !== null ? [anchor.corner] : cat === 'gap' && anchor.edge ? edgeCells(anchor.edge) : [];
+    const firstBad = c.bad.find((q) => q.cat === cat) || c.bad[0];
+    let hiX = firstBad ? firstBad.cells : [];
+    if (cat === 'corner' && anchor.corner !== null) hiX = [anchor.corner];
+    if (cat === 'gap' && anchor.edge) hiX = edgeCells(anchor.edge);
+    const hiB = (c.good.find((q) => q.cells.length) || { cells: [] }).cells;
+    // what went wrong: the plain checks first, then the shape patterns
+    const wrong = [];
+    if (best.keepsCorner && x.keepsCorner === false) wrong.push(`Pulls your ${anchor.mx} out of its corner.`);
+    if (anchor.edge && best.gap === 0 && x.gap > 0) wrong.push(`Opens a gap in your ${EDGE_NAME[anchor.edge]} where a stray 2 can land.`);
+    if (best.gain > x.gain) wrong.push(x.gain ? `Scores less than ${CAP(best.dir)} (+${x.gain} vs +${best.gain}).` : `Misses the merge ${CAP(best.dir)} makes (+${best.gain}).`);
+    if (x.empties < best.empties) wrong.push(`Leaves less room: ${x.empties} empty squares vs ${best.empties}.`);
+    for (const q of c.bad) wrong.push(CAP(q.text) + '.');
+    const tie = best.gain === x.gain && best.empties === x.empties;
+    if (!wrong.length) wrong.push('Nothing jumps out on the board itself. The difference only shows up a few moves later, in how the new tiles are likely to fall.');
+    const right = c.good.map((q) => q.text).concat(a.reasons.filter((t) => !/Leaves the most room/.test(t) || best.empties > x.empties));
     const html = `
-      <p>You swiped <b>${CAP(x.dir)} ${SYM[x.dir]}</b>. Here's the board before that move:</p>
-      ${miniBoard(r.before, hi)}
-      <h4>What went wrong</h4>
-      <p>${CAP(x.why)}.${cat === 'ahead' ? '' : ` Looking a few moves ahead, ${CAP(x.dir)} leads to clearly weaker boards than ${CAP(best.dir)}.`}</p>
-      <h4>Better: ${CAP(best.dir)} ${SYM[best.dir]}</h4>
-      <ul>${a.reasons.map((t) => `<li>${t}</li>`).join('')}</ul>
+      <p>You swiped <b>${CAP(x.dir)} ${SYM[x.dir]}</b>. ${tie ? `It merges and leaves room just like ${CAP(best.dir)}, so the difference is the <b>shape</b> each move leaves.` : ''}</p>
+      <div class="mm-pair">
+        <figure>${miniBoard(x.grid, hiX)}<figcaption>After your ${CAP(x.dir)}</figcaption></figure>
+        <figure>${miniBoard(best.grid, hiB)}<figcaption>After ${CAP(best.dir)} (better)</figcaption></figure>
+      </div>
+      <h4>What went wrong with ${CAP(x.dir)}</h4>
+      <ul>${wrong.slice(0, 4).map((t) => `<li>${t}</li>`).join('')}</ul>
+      <h4>Why ${CAP(best.dir)} ${SYM[best.dir]} is better</h4>
+      <ul>${[...new Set(right)].slice(0, 4).map((t) => `<li>${t}</li>`).join('')}</ul>
+      <p style="color:var(--muted)">Playing a few moves ahead, ${CAP(x.dir)} leads to boards about <b>${Math.round((1 - x.value / best.value) * 100)}%</b> worse on average.</p>
       <h4>Pattern: ${MM_CAT[cat].name}</h4>
       <p>${n === 1 ? 'First time this one has come up.' : `That's <b>${n}</b> times so far.`} ${MM_CAT[cat].tip}</p>`;
     const canTake = !s.hard && s.undo.length > 0;
