@@ -396,6 +396,14 @@
   .cn-tile.sel { background: #5a594e; color: #fff; }
   @media (prefers-color-scheme: dark) { .cn-tile.sel { background: #ecebe6; color: #1c1d1b; } }
   .cn-l0 { background: #f9df6d; } .cn-l1 { background: #a0c35a; } .cn-l2 { background: #b0c4ef; } .cn-l3 { background: #ba81c5; }
+  /* planning colours: outlines, so they never look like a solved group */
+  .cn-tile.m0 { box-shadow: inset 0 0 0 4px #e8705f; } .cn-tile.m1 { box-shadow: inset 0 0 0 4px #2fa9c8; }
+  .cn-tile.m2 { box-shadow: inset 0 0 0 4px #f09a2a; } .cn-tile.m3 { box-shadow: inset 0 0 0 4px #d966b5; }
+  .cn-pal { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; font-size: 14px; }
+  .cn-pal .sw { min-width: 44px; height: 36px; border-radius: 18px; padding: 0 10px; font-weight: 700; font-size: 13px; background: var(--card); color: var(--ink); border: 2px solid transparent; }
+  .cn-pal .sw.on { border-color: var(--ink); }
+  .cn-pal .sw i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .cn-pal .sw.full { opacity: 1; }
   .cn-mist { text-align: center; color: var(--muted); font-size: 14px; margin: 14px 0 10px; }
   .cn-mist i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); margin: 0 3px; vertical-align: -1px; }
   .cn-actions { display: flex; gap: 8px; justify-content: center; }
@@ -630,6 +638,7 @@
     <p class="g-hint" style="margin:0 0 8px">Find four groups of four.</p>
     <div class="cn-wrap" id="cn-solved"></div>
     <div class="cn-grid" id="cn-grid" style="margin-top:8px"></div>
+    <div class="cn-pal" id="cn-pal"></div>
     <div class="cn-mist" id="cn-mist"></div>
     <div class="cn-actions" id="cn-actions">
       <button class="pill" id="cn-shuffle">Shuffle</button>
@@ -4334,7 +4343,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-29.1';
+const APP_VERSION = '2026-12-29.2';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5371,7 +5380,7 @@ const G2048 = (() => {
     bury: { name: 'Wedged a big tile between small ones', tip: 'Keep big tiles in order along an edge. A big tile between smaller ones can\'t merge for a long time.' },
     apart: { name: 'Split up your two biggest tiles', tip: 'Keep your biggest tiles next to each other so they can eventually combine.' },
     clutter: { name: 'Left open squares next to your biggest tile', tip: 'Keep the squares around your biggest tile filled. Gaps there are where stray 2s land.' },
-    ahead: { name: 'Set up a messier board a few moves out', tip: 'Favour moves that keep tiles ordered from big to small along one edge, even if nothing merges right now.' }
+    ahead: { name: 'Set up a messier board a few moves out', tip: 'Favor moves that keep tiles ordered from big to small along one edge, even if nothing merges right now.' }
   };
   function catOf(x, best, anchor) {
     if (best.keepsCorner && x.keepsCorner === false) return 'corner';
@@ -6089,20 +6098,41 @@ const Connections = (() => {
 
   function load(idx) {
     const groups = CONNECTIONS[idx];
-    s = { idx, tiles: shuffle(groups.flatMap((g) => g.words)), sel: [], solved: [], mistakes: 0, tried: [], done: false, won: false };
+    s = { idx, tiles: shuffle(groups.flatMap((g) => g.words)), sel: [], solved: [], mistakes: 0, tried: [], done: false, won: false, marks: {} };
     save(); render();
   }
   function next() { meta.pos = (meta.pos + 1) % meta.order.length; load(meta.order[meta.pos]); }
   const groupOf = (w) => CONNECTIONS[s.idx].findIndex((g) => g.words.includes(w));
 
+  // ---- planning colours: lay out all four groups before you guess ----
+  const MARK = ['#e8705f', '#2fa9c8', '#f09a2a', '#d966b5'];
+  const MARK_NAME = ['red', 'blue', 'orange', 'pink'];
+  let mode = -1;                      // -1 = normal select; 0-3 = painting that colour
+  const marked = (c) => s.tiles.filter((w) => (s.marks || {})[w] === c);
+  function paint(w) {
+    s.marks = s.marks || {};
+    if (s.marks[w] === mode) delete s.marks[w];
+    else if (marked(mode).length >= 4) { toast(`${CAP1(MARK_NAME[mode])} already has 4. Tap one to remove it first.`); return; }
+    else s.marks[w] = mode;
+    save(); render();
+  }
+  const CAP1 = (t) => t[0].toUpperCase() + t.slice(1);
+  function lineUp() {                 // put each colour's tiles together, colour by colour, unmarked last
+    const m = s.marks || {};
+    s.tiles = [0, 1, 2, 3].flatMap((c) => s.tiles.filter((w) => m[w] === c)).concat(s.tiles.filter((w) => m[w] === undefined));
+    save(); render();
+  }
   function toggle(w) {
     if (s.done) return;
+    if (mode >= 0) return paint(w);
     const i = s.sel.indexOf(w);
     if (i >= 0) s.sel.splice(i, 1); else if (s.sel.length < 4) s.sel.push(w);
     save(); render();
   }
   function submit() {
-    if (s.done || s.sel.length !== 4) return;
+    if (s.done) return;
+    if (mode >= 0 && marked(mode).length === 4) s.sel = marked(mode);   // guess the colour group you're painting
+    if (s.sel.length !== 4) return;
     const key = s.sel.slice().sort().join(',');
     if (s.tried.includes(key)) { toast('Already guessed!'); return; }
     s.tried.push(key);
@@ -6110,7 +6140,9 @@ const Connections = (() => {
     const top = Math.max(...Object.values(counts));
     if (top === 4) {
       const g = groupOf(s.sel[0]);
-      s.solved.push(g); s.tiles = s.tiles.filter((w) => !s.sel.includes(w)); s.sel = [];
+      s.solved.push(g); s.tiles = s.tiles.filter((w) => !s.sel.includes(w));
+      if (s.marks) s.sel.forEach((w) => delete s.marks[w]);
+      s.sel = [];
       if (s.solved.length === 4) finish(true);
     } else {
       s.mistakes++;
@@ -6143,14 +6175,27 @@ const Connections = (() => {
     const grid = $('#cn-grid'); grid.innerHTML = '';
     s.tiles.forEach((w) => {
       const b = document.createElement('button');
-      b.className = 'cn-tile' + (s.sel.includes(w) ? ' sel' : ''); b.textContent = w;
+      const m = (s.marks || {})[w];
+      b.className = 'cn-tile' + (s.sel.includes(w) ? ' sel' : '') + (m !== undefined ? ' m' + m : ''); b.textContent = w;
       b.onclick = () => toggle(w); grid.appendChild(b);
     });
     $('#cn-mist').innerHTML = s.done ? '' : s.extra
       ? `Extra tries: ${s.mistakes - 4} <button class="link" id="cn-reveal">Show the answers</button>`
       : 'Mistakes left: ' + '<i></i>'.repeat(4 - s.mistakes);
     if ($('#cn-reveal')) $('#cn-reveal').onclick = () => { finish(false); save(); render(); };
-    $('#cn-submit').disabled = s.sel.length !== 4;
+    // colour palette
+    const pal = $('#cn-pal');
+    const anyMarks = Object.keys(s.marks || {}).some((w) => s.tiles.includes(w));
+    pal.classList.toggle('hidden', s.done);
+    pal.innerHTML = `<button class="sw${mode < 0 ? ' on' : ''}" data-m="-1">Select</button>`
+      + MARK.map((col, c) => `<button class="sw${mode === c ? ' on' : ''}" data-m="${c}" aria-label="${MARK_NAME[c]}"><i style="background:${col}"></i>${marked(c).length}/4</button>`).join('')
+      + (anyMarks ? `<button class="link" id="cn-line">Line up</button><button class="link" id="cn-unmark">Clear colors</button>` : '');
+    pal.querySelectorAll('.sw').forEach((b) => b.onclick = () => { mode = +b.dataset.m; render(); });
+    if ($('#cn-line')) $('#cn-line').onclick = lineUp;
+    if ($('#cn-unmark')) $('#cn-unmark').onclick = () => { s.marks = {}; save(); render(); };
+    const colourReady = mode >= 0 && marked(mode).length === 4;
+    $('#cn-submit').textContent = colourReady ? `Submit ${MARK_NAME[mode]}` : 'Submit';
+    $('#cn-submit').disabled = !(colourReady || (mode < 0 && s.sel.length === 4));
     $('#cn-clear').disabled = !s.sel.length;
     $('#cn-actions').classList.toggle('hidden', s.done);
     $('#cn-title').textContent = `Connections · #${meta.pos + 1}`;
@@ -6167,6 +6212,8 @@ const Connections = (() => {
       <li>You can make 4 mistakes. "One away" means three of your four belong together.</li>
       <li>Out of mistakes? Choose <b>Keep trying</b> (no limit, but it won't count as a win) or <b>Show the answers</b>.</li>
       <li>Watch for red herrings: some words seem to fit more than one group.</li></ul>
+      <h4>Plan with colors</h4>
+      <p>Under the grid, pick a color and tap words to outline them in it. Lay out all four groups before you guess. Each color holds up to 4 words; tap a word again to remove it. <b>Line up</b> puts each color's words together in rows. With a color picked and all 4 words in place, <b>Submit</b> guesses that color's group. Tap <b>Select</b> to go back to picking words normally.</p>
       <h4>Colors</h4>
       <p><b style="background:#f9df6d;padding:0 4px;color:#1f1f1f">Yellow</b> is the most straightforward, then <b style="background:#a0c35a;padding:0 4px;color:#1f1f1f">green</b>, <b style="background:#b0c4ef;padding:0 4px;color:#1f1f1f">blue</b>, and <b style="background:#ba81c5;padding:0 4px;color:#1f1f1f">purple</b>, which is usually wordplay.</p>`,
       [{ label: 'Got it', style: 'primary' }]);
