@@ -276,7 +276,6 @@
     background: var(--bg); color: var(--ink); margin: 4px 0 4px; -webkit-user-select: text; user-select: text; }
 
   /* ---------- Chess ---------- */
-  .ico.jch { background: #769656; color: #fff; font-size: 32px; text-shadow: 0 0 2px #000; }
   .ico.chs { background: #e9e2d4; color: #2b2a28; font-size: 30px; }
   @media (prefers-color-scheme: dark) { .ico.chs { background: #3a3c37; color: #ecebe6; } }
   .ch-info { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 2px 8px; }
@@ -413,9 +412,9 @@
   .cn-actions .pill:disabled { opacity: .35; }
 
   /* ---------- Exercise break ---------- */
-  .breath:has(.br-open) { background: none; box-shadow: none; animation: none; }
-  .breath:has(.br-open)::before, .breath:has(.br-open)::after { display: none; }
-  .breather .br-open { text-decoration: none; padding: 14px 20px; font-size: 17px; white-space: nowrap; }
+  .breath:has(.br-steps) { background: none; box-shadow: none; animation: none; width: auto; }
+  .breath:has(.br-steps)::before, .breath:has(.br-steps)::after { display: none; }
+  .breather .br-steps { font-size: 20px; line-height: 1.5; text-align: center; color: var(--ink); }
   .breather .reps { font-size: 46px; font-weight: 800; color: var(--accent); position: relative; }
 
   /* ---------- YouTube ---------- */
@@ -505,10 +504,6 @@
       <button class="tile" data-go="chess">
         <div class="ico chs">♞&#xFE0E;</div>
         <div><div class="name">Chess puzzles</div><div class="status" id="m-ch"></div></div>
-      </button>
-      <button class="tile" id="m-jchess">
-        <div class="ico jch">♚&#xFE0E;</div>
-        <div><div class="name">J Chess</div><div class="status">Play a friend</div></div>
       </button>
       <button class="tile" data-go="steps">
         <div class="ico st">🔥</div>
@@ -4348,13 +4343,12 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-30.1';
+const APP_VERSION = '2026-12-31.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
 const EXERCISE_EVERY    = 2;   // every 2nd breather is a check-in with J Therapy
 const EXERCISE_TEXT     = '60 seconds in J Therapy';
-const THERAPY_URL       = 'https://hjeckert35.github.io/steady/';
 const THERAPY_SEC       = 60;  // time away in J Therapy before games unlock
 const FRESH_START_MIN   = 15;  // away this long and the play clock starts over
 const MISTAKE_DELAY_SEC = 10;  // Sudoku: seconds before a wrong number turns red
@@ -4501,21 +4495,19 @@ const Breather = {
   },
   showExercise() {
     $('#br-title').textContent = 'Check in with J Therapy';
-    $('#br-line').textContent = `Open J Therapy and spend ${THERAPY_SEC} seconds there. Your games stay locked until you come back.`;
+    $('#br-line').textContent = `Go to your home screen and open J Therapy. Spend ${THERAPY_SEC} seconds there, then come back.`;
     $('#br-keep').textContent = "I'm back: unlock games";
     $('#br-keep').classList.add('hidden');
     $('#br-choices').classList.remove('hidden');
     $('#breather').classList.remove('hidden');
     const phase = $('#br-phase'), count = $('#br-count');
-    phase.innerHTML = `<a class="btn primary br-open" href="${THERAPY_URL}" target="_blank" rel="noopener">Open J Therapy</a>`;
-    phase.querySelector('a').addEventListener('click', () => {
-      if (!this.st.therapyAt) { this.st.therapyAt = Date.now(); this.save(); }
-    });
-    // the clock runs on real time, so it keeps counting while you're over in J Therapy
+    phase.innerHTML = '<span class="br-steps">Swipe up to go home<br>→ open <b>J Therapy</b></span>';
+    // a link can't open your J Therapy home-screen app (it would open a blank copy), so we count time away instead
     const update = () => {
-      if (!this.st.therapyAt) { count.textContent = 'Tap the button to open it.'; return; }
-      const left = Math.ceil(THERAPY_SEC - (Date.now() - this.st.therapyAt) / 1000);
-      if (left > 0) { count.textContent = `Spend ${left} more second${left === 1 ? '' : 's'} in J Therapy.`; return; }
+      const away = this.st.awaySec || 0;
+      if (!away) { count.textContent = `This screen counts the time you're away. ${THERAPY_SEC} seconds unlocks your games.`; return; }
+      const left = Math.ceil(THERAPY_SEC - away);
+      if (left > 0) { count.textContent = `Welcome back. That was ${Math.floor(away)} seconds. ${left} more to go.`; return; }
       count.textContent = 'Welcome back. What did you work on?';
       $('#br-keep').classList.remove('hidden');
     };
@@ -4523,8 +4515,14 @@ const Breather = {
     const cd = setInterval(update, 1000);
     this.timers.push(cd);
   },
+  // while a J Therapy check-in is due, add up the time the games app spends in the background
+  trackAway() {
+    if (!this.st.exercise) return;
+    if (document.hidden) { if (!this.st.awayAt) { this.st.awayAt = Date.now(); this.save(); } return; }
+    if (this.st.awayAt) { this.st.awaySec = (this.st.awaySec || 0) + (Date.now() - this.st.awayAt) / 1000; this.st.awayAt = 0; this.save(); }
+  },
   dismiss(toMenu) {
-    if (this.st.exercise && !toMenu) { this.st.exercise = false; this.st.therapyAt = 0; }   // only "I'm back" unlocks
+    if (this.st.exercise && !toMenu) { this.st.exercise = false; this.st.awaySec = 0; this.st.awayAt = 0; }   // only "I'm back" unlocks
     this.timers.forEach(clearInterval); this.timers = [];
     this.st.elapsed = 0; this.st.last = Date.now(); this.save();
     this.showing = false; this.lastTick = 0;
@@ -4534,7 +4532,8 @@ const Breather = {
   },
   start() {
     setInterval(() => this.tick(), 1000);
-    document.addEventListener('visibilitychange', () => { this.lastTick = 0; if (!document.hidden) { this.freshCheck(); this.maybeShow(); } });
+    this.trackAway();                 // the app may have been closed while you were in J Therapy
+    document.addEventListener('visibilitychange', () => { this.trackAway(); this.lastTick = 0; if (!document.hidden) { this.freshCheck(); this.maybeShow(); } });
     $('#br-keep').onclick = () => this.dismiss(false);
     $('#br-work').onclick = () => this.dismiss(true);
   }
@@ -6921,7 +6920,6 @@ const StepLog = (() => {
 })();
 
 /* ---------- Talkspace hand-off ---------- */
-$('#m-jchess').onclick = () => { location.href = location.origin + '/j-chess/#from=games'; };
 $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
   'Close this app and open <b>Talkspace</b>. Swipe up from the bottom of the screen, swipe this app away, then tap Talkspace on your home screen.',
   [{ label: 'Got it, closing now', style: 'primary' }]);
