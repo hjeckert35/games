@@ -276,6 +276,7 @@
     background: var(--bg); color: var(--ink); margin: 4px 0 4px; -webkit-user-select: text; user-select: text; }
 
   /* ---------- Chess ---------- */
+  .ico.jch { background: #769656; color: #fff; font-size: 32px; text-shadow: 0 0 2px #000; }
   .ico.chs { background: #e9e2d4; color: #2b2a28; font-size: 30px; }
   @media (prefers-color-scheme: dark) { .ico.chs { background: #3a3c37; color: #ecebe6; } }
   .ch-info { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 2px 8px; }
@@ -504,6 +505,10 @@
       <button class="tile" data-go="chess">
         <div class="ico chs">♞&#xFE0E;</div>
         <div><div class="name">Chess puzzles</div><div class="status" id="m-ch"></div></div>
+      </button>
+      <button class="tile" id="m-jchess">
+        <div class="ico jch">♚&#xFE0E;</div>
+        <div><div class="name">J Chess</div><div class="status">Play a friend</div></div>
       </button>
       <button class="tile" data-go="steps">
         <div class="ico st">🔥</div>
@@ -4343,7 +4348,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-31.1';
+const APP_VERSION = '2026-12-31.2';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -6920,6 +6925,7 @@ const StepLog = (() => {
 })();
 
 /* ---------- Talkspace hand-off ---------- */
+$('#m-jchess').onclick = () => { location.href = location.origin + '/j-chess/#from=games'; };
 $('#m-talkspace').onclick = () => Sheet.open('Over to Talkspace',
   'Close this app and open <b>Talkspace</b>. Swipe up from the bottom of the screen, swipe this app away, then tap Talkspace on your home screen.',
   [{ label: 'Got it, closing now', style: 'primary' }]);
