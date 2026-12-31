@@ -426,6 +426,8 @@
   .yt-tabs .spacer { flex: 1; }
   .yt-card { display: block; width: 100%; text-align: left; }
   .yt-item { position: relative; margin-bottom: 16px; }
+  .yt-save { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,.72); color: #fff; font-size: 13px; font-weight: 600;
+    padding: 7px 10px; border-radius: 16px; backdrop-filter: blur(4px); }
   .yt-skip { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.72); color: #fff; font-size: 13px; font-weight: 600;
     padding: 7px 10px; border-radius: 16px; backdrop-filter: blur(4px); }
   #yt-undo { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px); transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
@@ -712,6 +714,7 @@
     </div>
     <div class="yt-tabs" id="yt-tabs">
       <button data-view="feed" class="on">New</button>
+      <button data-view="later" id="yt-later-tab">Later</button>
       <button data-view="watched">Watched</button>
       <span class="spacer"></span>
       <button id="yt-refresh" aria-label="Refresh">↻</button>
@@ -4348,7 +4351,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-31.2';
+const APP_VERSION = '2026-12-31.3';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -6275,9 +6278,12 @@ const YouTube = (() => {
   let channels = store.get('ga.yt.channels', null) || STARTERS.slice();
   let cache = store.get('ga.yt.cache', { at: 0, videos: [] });
   let watched = store.get('ga.yt.watched', {});      // id -> { at, title, channel, thumb, dur }
+  let later = store.get('ga.yt.later', {});          // watch later: id -> { at, title, channel, thumb, dur, published }
   let progress = store.get('ga.yt.progress', {});    // id -> seconds
   let view = 'feed', current = null, player = null, pollTimer = null, loading = false, resumeAfterBreak = false;
-  const saveAll = () => { store.set('ga.yt.channels', channels); store.set('ga.yt.cache', cache); store.set('ga.yt.watched', watched); store.set('ga.yt.progress', progress); };
+  const saveAll = () => { store.set('ga.yt.channels', channels); store.set('ga.yt.cache', cache); store.set('ga.yt.watched', watched); store.set('ga.yt.progress', progress); store.set('ga.yt.later', later); };
+  const isNew = (v) => !watched[v.id] && !later[v.id] && channels.some((c) => c.id === v.channelId);
+  function saveLater(v) { later[v.id] = { at: Date.now(), title: v.title, channel: v.channel, thumb: v.thumb, dur: v.dur, published: v.published }; saveAll(); }
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   async function api(path) {
@@ -6431,7 +6437,7 @@ const YouTube = (() => {
   }
   function markWatched(v) {
     if (!watched[v.id]) watched[v.id] = { at: Date.now(), title: v.title, channel: v.channel, thumb: v.thumb, dur: v.dur };
-    delete progress[v.id];
+    delete progress[v.id]; delete later[v.id];
   }
   function finished() {
     if (!current) return;
@@ -6459,33 +6465,38 @@ const YouTube = (() => {
   });
 
   /* ---------- render ---------- */
-  function card(v, isWatched) {
+  function card(v, isWatched, isLater) {
     const p = progress[v.id] && v.dur ? Math.min(100, progress[v.id] / v.dur * 100) : 0;
-    const when = isWatched ? (watched[v.id].skipped ? 'skipped ' : 'watched ') + ago(watched[v.id].at) : ago(v.published);
+    const when = isWatched ? (watched[v.id].skipped ? 'skipped ' : 'watched ') + ago(watched[v.id].at) : isLater ? 'saved ' + ago(later[v.id].at) : ago(v.published);
     return `<div class="yt-item"><button class="yt-card" data-id="${v.id}"><div class="yt-thumb"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span>${dur(v.dur)}</span>${p ? `<i style="width:${p}%"></i>` : ''}</div>
       <div class="yt-meta"><b>${esc(v.title)}</b><small>${esc(v.channel)} · ${when}</small></div></button>
+      ${isWatched ? '' : isLater ? `<button class="yt-save" data-unsave="${v.id}">✕ Remove</button>` : `<button class="yt-save" data-save="${v.id}" aria-label="Save to watch later">🕒 Later</button>`}
       ${isWatched ? '' : `<button class="yt-skip" data-skip="${v.id}" aria-label="Not interested: mark as watched">✓ Mark watched</button>`}</div>`;
   }
   let undoTimer = null;
-  function undoBar(id) {
+  function undoBar(id, msg = 'Moved to Watched', undoFn = () => { delete watched[id]; }) {
     let bar = $('#yt-undo');
     if (!bar) { bar = document.createElement('div'); bar.id = 'yt-undo'; document.body.appendChild(bar); }
-    bar.innerHTML = '<span>Moved to Watched</span><button>Undo</button>';
-    bar.querySelector('button').onclick = () => { delete watched[id]; saveAll(); render(); bar.classList.remove('show'); };
+    bar.innerHTML = `<span>${msg}</span><button>Undo</button>`;
+    bar.querySelector('button').onclick = () => { undoFn(); saveAll(); render(); bar.classList.remove('show'); };
     bar.classList.add('show');
     clearTimeout(undoTimer); undoTimer = setTimeout(() => bar.classList.remove('show'), 5000);
   }
   function render() {
     const body = $('#yt-body');
-    $('#yt-tabs').classList.toggle('hidden', view !== 'feed' && view !== 'watched');
+    $('#yt-tabs').classList.toggle('hidden', view !== 'feed' && view !== 'watched' && view !== 'later');
+    const nLater = Object.keys(later).length;
+    $('#yt-later-tab').textContent = nLater ? `Later (${nLater})` : 'Later';
     document.querySelectorAll('#yt-tabs button[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
     if (view === 'player' || view === 'ended') {
       if (view === 'player' && !document.getElementById('yt-player')) {
         body.innerHTML = `<div class="yt-frame"><div id="yt-player"></div></div>
           <div class="yt-now"><b>${esc(current.title)}</b><small>${esc(current.channel)} · ${dur(current.dur)}</small>
           <small class="yt-tip">Turn your phone sideways for full screen.</small></div>
-          <button class="btn soft" id="yt-back">Back to feed</button>`;
+          <button class="btn soft" id="yt-later-now">${later[current.id] ? 'Saved for later ✓' : '🕒 Save for later and stop'}</button>
+          <button class="btn soft" id="yt-back" style="margin-top:8px">Back to feed</button>`;
         $('#yt-back').onclick = backToFeed;
+        $('#yt-later-now').onclick = () => { const v = current; saveLater(v); backToFeed(); undoBar(v.id, 'Saved to Watch later', () => { delete later[v.id]; }); };
       } else if (view === 'ended') {
         body.innerHTML = `<div class="yt-end"><h3>That's the end of the video.</h3><p>${esc(current.title)}</p>
           <button class="btn primary" id="yt-back">Back to feed</button></div>`;
@@ -6493,11 +6504,15 @@ const YouTube = (() => {
       }
       return;
     }
-    if (view === 'watched') {
+    if (view === 'later') {
+      const list = Object.entries(later).sort((a, b) => b[1].at - a[1].at).map(([id, w]) => ({ id, ...w }));
+      body.innerHTML = list.length ? list.map((v) => card(v, false, true)).join('') + '<p class="yt-empty small">Saved videos stay here until you watch them or remove them.</p>'
+        : '<p class="yt-empty">Nothing saved. Tap <b>🕒 Later</b> on a video to keep it here.</p>';
+    } else if (view === 'watched') {
       const list = Object.entries(watched).sort((a, b) => b[1].at - a[1].at).slice(0, 60).map(([id, w]) => ({ id, ...w }));
       body.innerHTML = list.length ? list.map((v) => card(v, true)).join('') : '<p class="yt-empty">Nothing watched yet.</p>';
     } else {
-      const vids = cache.videos.filter((v) => !watched[v.id] && channels.some((c) => c.id === v.channelId));
+      const vids = cache.videos.filter(isNew);
       const top = loading ? '<p class="yt-empty">Checking your channels…</p>' : cache.error ? `<p class="yt-empty">${esc(cache.error)}</p>` : '';
       body.innerHTML = top + (vids.length ? vids.map((v) => card(v)).join('')
         : loading ? '' : `<p class="yt-empty">${channels.length ? 'Nothing new from your channels in the last 2 weeks. Nice: go do something else.' : 'No channels yet. Tap Channels to add some.'}</p>`)
@@ -6508,8 +6523,17 @@ const YouTube = (() => {
       watched[v.id] = { at: Date.now(), title: v.title, channel: v.channel, thumb: v.thumb, dur: v.dur, skipped: true };
       saveAll(); render(); undoBar(v.id);
     });
+    body.querySelectorAll('[data-save]').forEach((b) => b.onclick = () => {
+      const v = cache.videos.find((x) => x.id === b.dataset.save); if (!v) return;
+      saveLater(v); render(); undoBar(v.id, 'Saved to Watch later', () => { delete later[v.id]; });
+    });
+    body.querySelectorAll('[data-unsave]').forEach((b) => b.onclick = () => {
+      const id = b.dataset.unsave, keep = later[id]; delete later[id];
+      saveAll(); render(); undoBar(id, 'Removed from Watch later', () => { later[id] = keep; });
+    });
     body.querySelectorAll('.yt-card').forEach((b) => b.onclick = () => {
-      const v = cache.videos.find((x) => x.id === b.dataset.id) || (watched[b.dataset.id] && { id: b.dataset.id, ...watched[b.dataset.id] });
+      const id = b.dataset.id;
+      const v = cache.videos.find((x) => x.id === id) || (later[id] && { id, ...later[id] }) || (watched[id] && { id, ...watched[id] });
       if (v) play(v);
     });
   }
@@ -6520,12 +6544,13 @@ const YouTube = (() => {
 
   return {
     show() { if (view === 'player' && !player) view = 'feed'; if (view === 'ended') view = 'feed'; render(); refresh(false); },
-    leave() { stopPlayer(); current = null; if (view !== 'watched') view = 'feed'; saveAll(); },
+    leave() { stopPlayer(); current = null; if (view !== 'watched' && view !== 'later') view = 'feed'; saveAll(); },
     status() {
-      const n = cache.videos.filter((v) => !watched[v.id] && channels.some((c) => c.id === v.channelId)).length;
-      return cache.at ? (n ? `${n} new · no Shorts` : 'All caught up') : 'Your channels, no Shorts';
+      const n = cache.videos.filter(isNew).length, l = Object.keys(later).length;
+      const tail = l ? ` · ${l} saved` : '';
+      return cache.at ? (n ? `${n} new${tail || ' · no Shorts'}` : `All caught up${tail}`) : 'Your channels, no Shorts';
     },
-    _state: () => ({ channels, cache, watched, progress, view })
+    _state: () => ({ channels, cache, watched, progress, view, later })
   };
 })();
 
