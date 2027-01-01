@@ -161,6 +161,7 @@
   .g-coach.warn b { color: var(--err); }
   .g-coach .cw { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; }
   .g-coach .cw .txt { flex: 1; }
+  .g-coach .cw-next { color: var(--muted); font-size: 13px; white-space: nowrap; }
   .g-coach .cw .btns { display: flex; flex-direction: column; gap: 4px; }
   .g-coach .cw button { border-radius: 8px; padding: 5px 10px; font-weight: 600; font-size: 13px; white-space: nowrap; background: var(--card); color: var(--accent); }
   .g-coach .cw button.play1 { background: var(--accent); color: var(--accent-ink); }
@@ -169,6 +170,10 @@
   .g-head { gap: 6px; }
   .g-coach { min-height: 58px; }
   #g-auto.on { background: var(--accent); color: var(--accent-ink); }
+  .cmp-bar { display: grid; grid-template-columns: 78px 1fr 48px; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+  .cmp-bar i { height: 10px; border-radius: 5px; background: rgba(127,127,127,.2); overflow: hidden; display: block; }
+  .cmp-bar u { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+  .cmp-bar b { text-align: right; }
   .cmp-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
   .cmp-row:last-child { border-bottom: 0; }
   .cmp-row .ar { font-size: 22px; width: 26px; text-align: center; }
@@ -183,6 +188,9 @@
   .g-head .pill + .pill { margin-left: 2px; }
   .g-hint { text-align: center; color: var(--muted); font-size: 14px; margin-top: 14px; line-height: 1.6; }
   .g-record { font-size: 13px; color: var(--muted); }
+  .g-health { display: flex; align-items: center; gap: 10px; margin: 2px auto 4px; font-size: 14px; color: var(--ink); background: none; padding: 4px 0; }
+  .g-health i { width: 90px; height: 8px; border-radius: 4px; background: rgba(127,127,127,.25); overflow: hidden; display: block; }
+  .g-health u { display: block; height: 100%; border-radius: 4px; }
   .g-tools { width: 100%; max-width: 420px; margin: 6px auto 0; display: grid; gap: 8px; font-size: 14px; }
   .g-tools-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
   .g-chip { background: var(--card); color: var(--ink); border-radius: 999px; padding: 7px 12px; font-size: 14px; }
@@ -582,7 +590,7 @@
     </div>
     <div class="g-coach" id="g-coach"></div>
     <div class="g-board" id="g-board"></div>
-    <div class="g-hint"><span id="g-how-line"></span><br><span id="g-record" class="g-record"></span></div>
+    <div class="g-hint"><span id="g-how-line"></span><div id="g-health"></div><span id="g-record" class="g-record"></span></div>
     <div class="g-tools">
       <div class="g-tools-row">
         <button class="g-chip" id="g-mm">Mistake check: <b>Off</b></button>
@@ -4351,7 +4359,7 @@ return exports; })();
 /* =====================================================================
    Settings — change these numbers to adjust the app's behaviour
    ===================================================================== */
-const APP_VERSION = '2026-12-31.4';
+const APP_VERSION = '2027-01-01.1';
 const NUDGE_EVERY_MIN   = 3;
 const NUDGE_YOUTUBE_MIN = 5;   // longer gap while watching YouTube   // minutes of play before a breather
 const BREATHE_SECONDS   = 10;  // how long before you can dismiss the breather
@@ -5094,7 +5102,26 @@ const AI = (() => {
     return out.sort((a, b) => b.value - a.value);
   }
 
-  return { DIRS, slide, canMove, bestMove, rankMoves, survival, isSafe };
+  // how well ordered the board is: 1 = the same tiles in a perfect snake from one corner
+  // two plain checks a good player uses: biggest tile in a corner, and rows/columns that step down in order
+  const lg = (v) => (v ? Math.log2(v) : 0);
+  function orderScore(g) {
+    const mx = Math.max(...g), mi = g.indexOf(mx);
+    const corners = [0, 3, 12, 15];
+    const nearCorner = [1, 4, 2, 7, 11, 14, 13, 8];            // one step from a corner
+    const corner = corners.some((c) => g[c] === mx) ? 1 : nearCorner.includes(mi) ? 0.5 : 0;
+    // monotonicity: for every row and column, how much of the change runs in one direction
+    let mono = 0;
+    for (let k = 0; k < 4; k++) for (const line of [[k * 4, k * 4 + 1, k * 4 + 2, k * 4 + 3], [k, k + 4, k + 8, k + 12]]) {
+      let up = 0, down = 0;
+      for (let j = 0; j < 3; j++) { const d = lg(g[line[j + 1]]) - lg(g[line[j]]); if (d > 0) up += d; else down -= d; }
+      mono += up + down ? 1 - Math.min(up, down) / (up + down) : 1;
+    }
+    mono /= 8;
+    const cw = mx >= 64 ? 0.45 : mx >= 16 ? 0.25 : 0.1;          // the corner matters more as tiles grow
+    return cw * corner + (1 - cw) * mono;
+  }
+  return { DIRS, slide, canMove, bestMove, rankMoves, survival, isSafe, orderScore };
 })();
 
 const G2048 = (() => {
@@ -5223,6 +5250,32 @@ const G2048 = (() => {
     save(); render({});
     undoStatus();
   }
+  // ---- board health: one number for how good the position is ----
+  function health(g) {
+    const order = AI.orderScore(g);
+    const empties = g.filter((v) => !v).length;
+    const surv = empties >= 6 ? 1 : AI.survival(g, 3);          // plenty of room: no real danger
+    const score = Math.round(100 * (0.7 * order + 0.3 * Math.min(empties, 8) / 8) * (0.4 + 0.6 * surv));
+    const label = surv < 0.5 ? 'Danger' : score >= 85 ? 'Excellent' : score >= 70 ? 'Good' : score >= 50 ? 'Fair' : score >= 30 ? 'Shaky' : 'Danger';
+    return { score, label, order, empties, surv };
+  }
+  function healthLine() {
+    const el = $('#g-health'); if (!el) return;
+    if (!s || s.over) { el.innerHTML = ''; return; }
+    const hb = health(s.grid);
+    const col = hb.score >= 70 ? 'var(--accent)' : hb.score >= 50 ? '#d7a53a' : 'var(--err)';
+    el.innerHTML = `<button class="g-health" id="g-health-btn"><span>Board: <b>${hb.label}</b> ${hb.score}/100</span><i><u style="width:${hb.score}%;background:${col}"></u></i></button>`;
+    $('#g-health-btn').onclick = () => Sheet.open(`Board: ${hb.label} (${hb.score}/100)`, `
+      <p>How good your position is right now, combining three things:</p>
+      <ul>
+        <li><b>Order: ${Math.round(hb.order * 100)}%</b>. Is your biggest tile in a corner, and do your rows and columns step down in size in one direction? 100% means perfectly arranged.</li>
+        <li><b>Room: ${hb.empties} empty ${hb.empties === 1 ? 'square' : 'squares'}</b>. More space means more options.</li>
+        <li><b>Survival: ${hb.surv >= 0.995 ? '100' : Math.round(hb.surv * 100)}%</b>. Chance you're still alive 3 moves from now, playing carefully.</li>
+      </ul>
+      <p style="color:var(--muted)">85+ Excellent · 70+ Good · 50+ Fair · 30+ Shaky · below that, Danger.</p>`,
+      [{ label: 'Got it', style: 'primary' }]);
+  }
+
   // ---- coach: explain the pick ----
   const SYM = { up: '↑', right: '→', down: '↓', left: '←' };
   const CAP = (d) => d[0].toUpperCase() + d.slice(1);
@@ -5350,7 +5403,9 @@ const G2048 = (() => {
       const q = best.value > 0 ? x.value / best.value : 1;
       return q >= 0.97 ? 'close second' : q >= 0.85 ? 'worse' : 'much worse';
     };
-    const others = info.slice(1).map((x) => ({ ...x, why: why(x), grade: grade(x) }));
+    // how much worse, in %: 0 = as good as the best move
+    const pct = (x) => best.value > 0 ? Math.max(0, Math.round((1 - x.value / best.value) * 100)) : 0;
+    const others = info.slice(1).map((x) => ({ ...x, why: why(x), grade: grade(x), pct: pct(x) }));
     return { best, reasons: reasons.slice(0, 3), others, ranked };
   }
 
@@ -5368,7 +5423,7 @@ const G2048 = (() => {
     // inline: the move plus its two strongest reasons; the full breakdown is one tap away
     const short = a.reasons.slice(0, 2).map((x) => x.replace(/\.$/, '')).map((x, i) => i ? x[0].toLowerCase() + x.slice(1) : x).join('. Also ');
     coachEl.innerHTML = `<div class="cw">
-      <div class="txt">${verb}${only ? ' (the only move that does anything)' : ''}: ${short[0].toLowerCase() + short.slice(1)}.</div>
+      <div class="txt">${verb}${only ? ' (the only move that does anything)' : ''}: ${short[0].toLowerCase() + short.slice(1)}.${a.others.length ? ` <span class="cw-next">Next best, ${CAP(a.others[0].dir)}: ${a.others[0].pct ? a.others[0].pct + '% worse' : 'about even'}.</span>` : ''}</div>
       <div class="btns"><button class="play1" id="g-play1">Play it</button><button id="g-cmp">Why?</button></div>
     </div>`;
     $('#g-play1').onclick = () => move(d, true);
@@ -5376,9 +5431,12 @@ const G2048 = (() => {
   }
   function compareSheet(a) {
     const row = (x, tag, cls, text) => `<div class="cmp-row"><div class="ar">${SYM[x.dir]}</div><div><div class="tag ${cls}">${CAP(x.dir)} · ${tag}</div><div>${text}</div></div></div>`;
-    const html = `<p>The coach plays out the next few moves for every direction, including where new tiles might pop up, and picks the one that leads to the best boards on average.</p>`
+    const hb = health(s.grid);
+    const bars = [a.best, ...a.others].map((x) => { const q = x === a.best ? 100 : 100 - x.pct; return `<div class="cmp-bar"><span>${SYM[x.dir]} ${CAP(x.dir)}</span><i><u style="width:${q}%"></u></i><b>${x === a.best ? 'best' : '−' + x.pct + '%'}</b></div>`; }).join('');
+    const html = `<p>Your board right now: <b>${hb.label}</b> (${hb.score}/100).</p>
+      <p>The coach plays out the next few moves for every direction, including where new tiles might pop up, and scores how good the boards it leads to are on average. The % shows how much worse each move is than the best one:</p>${bars}`
       + row(a.best, 'best', 'best', '<ul style="margin:2px 0 0;padding-left:18px">' + a.reasons.map((x) => `<li>${x}</li>`).join('') + '</ul>')
-      + a.others.map((x) => row(x, x.grade, x.grade === 'much worse' ? 'bad' : '', CAP(x.why) + '.')).join('')
+      + a.others.map((x) => row(x, `${x.pct ? x.pct + '% worse' : 'about even'} · ${x.grade}`, x.grade === 'much worse' ? 'bad' : '', CAP(x.why) + '.')).join('')
       + `<p style="margin-top:10px;color:var(--muted)">Arrows not listed don't move anything right now.</p>`;
     Sheet.open('Why this move?', html, [{ label: 'Got it', style: 'primary' }]);
   }
@@ -5551,7 +5609,8 @@ const G2048 = (() => {
     $('#g-score').textContent = s.score;
     $('#g-best').textContent = s.hard ? (s.bestHard || 0) : s.best;
     $('#g-best').parentElement.classList.toggle('off', !!s.assisted);
-    recordLine();
+    recordLine(); healthLine();
+    $('#g-how-line').classList.toggle('hidden', s.undo.length > 0);
     $('#g-undo').disabled = !s.undo.length;
     $('#g-undo').classList.toggle('hidden', !!s.hard);
     $('#g-title').textContent = s.hard ? '2048 · Hard' : '2048';
@@ -5632,8 +5691,10 @@ const G2048 = (() => {
       <p>The game ends when the board is full and nothing can merge. <b>Undo</b> takes back your last moves (up to 25). If you undo and make the same moves again, the same new tiles appear in the same spots: no fishing for a luckier tile.</p>
       <p><b>Keeping it fair:</b> a game stops counting toward your <b>Best</b> once the coach plays for you (<b>Auto</b> or <b>Play it</b>), or after more than ${FREE_UNDOS} undos. Asking the Coach for a tip is fine.</p>
       <h4>Coach</h4>
-      <p>Tap <b>Coach</b> and an arrow shows the move it would make, with its main reasons. <b>Why?</b> lays out every direction and what's wrong with the others. <b>Play it</b> makes that one move for you.</p>
+      <p>Tap <b>Coach</b> and an arrow shows the move it would make, with its main reasons and how much worse the next-best move is (in %). <b>Why?</b> lays out every direction and what's wrong with the others. <b>Play it</b> makes that one move for you.</p>
       <p>Tap <b>Auto</b> and the coach plays on its own, move after move, so you can watch how it builds. Tap <b>Stop</b> (or make any move) to take over. It also stops at a break, at 2048, and when the game ends.</p>
+      <h4>Board rating</h4>
+      <p>Under the board, <b>Board: Good 78/100</b> rates your position right now from how well ordered it is, how much room you have, and your chance of surviving the next few moves. Tap it for the breakdown.</p>
       <h4>Mistake check</h4>
       <p>Turn on <b>Mistake check</b> (under the board) and the coach watches your moves. Small missed improvements are ignored. When a move is clearly worse than the best one, it stops you, shows the board, explains what went wrong and what was better, and lets you take it back. <b>My mistakes</b> shows which kinds of mistakes you make most.</p>
       <h4>Auto speed</h4>
